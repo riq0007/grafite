@@ -26,7 +26,7 @@ Os tipos de evento SHALL ser:
 | `acessos.mudaram` | um perfil, um grupo, um membro de grupo ou uma atribuição mudou | toda sessão da organização |
 | `padroes.mudaram` | os padrões da organização mudaram | toda sessão da organização |
 | `preferencias.mudaram` | as preferências de uma conta mudaram | as sessões dessa conta |
-| `sessao.encerrada` | uma sessão foi encerrada por uma ação | a própria sessão |
+| `sessao.encerrada` | uma sessão foi encerrada por uma ação, ou uma sessão da aba terminou (spec aba-dos-colaboradores) | a própria sessão; na sessão da aba, a aba dela e o chat na aba dela |
 | `tarefas.mudaram` | uma tarefa com falha entrou na lista ou foi repetida | quem administra as tarefas |
 | `operacao.mudou` | um backup ou um teste de restauração terminou, ou o horário deles mudou | quem administra o backup, na organização que opera o servidor |
 | `catalogo.mudou` | um tipo de ativo, um campo, um modelo ou a imagem de um modelo mudou | toda sessão da organização |
@@ -48,6 +48,9 @@ Os tipos de evento SHALL ser:
 | `chamados.mudaram` | um chamado abriu, mudou, ganhou uma mensagem, uma escolha ou uma avaliação, ou fechou (spec chamados) | quem vê os chamados no escopo dos locais dele, os de antes e os de depois da mudança, e as sessões da pessoa do chamado e de quem o abriu pelo chat |
 | `ajustes-dos-chamados.mudaram` | um tipo de chamado, o formulário dele, uma resposta pronta ou o horário da TI mudou (spec chamados) | quem tem uma das permissões dos chamados, em qualquer escopo |
 | `chat.mudou` | uma conversa ganhou uma mensagem ou uma reação, uma equipe ou um canal mudou, um chamado aberto de uma mensagem dela mudou de situação ou de quem atende, ou uma conta leu ou silenciou uma conversa (spec chat) | as sessões de quem participa da conversa, antes e depois da mudança; na leitura e no silenciar, só as sessões da conta |
+| `configuracao-da-aba.mudou` | a forma ou o contato da aba mudou (spec aba-dos-colaboradores) | todas as abas da organização |
+| `entrada-da-aba.mudou` | a entrada de um computador na aba mudou (spec aba-dos-colaboradores) | as abas desse computador |
+| `bloqueio-da-aba.mudou` | um computador foi bloqueado na aba (spec aba-dos-colaboradores) | as abas desse computador |
 
 Uma leitura que só confirma a situação de antes SHALL NOT gravar evento: a idade do dado avança sozinha na tela (spec leituras-e-estado). O último contato de um coletor também SHALL NOT gravar evento. A liberação do cofre, a revelação e a cópia de um segredo SHALL NOT gravar evento, e o evento do cofre SHALL NOT levar o valor de nenhum segredo. A avaliação dos alertas que não muda nada que a tela mostra SHALL NOT gravar evento, e o evento dos alertas SHALL NOT levar o texto do alerta. O evento das notificações SHALL NOT levar o título nem a descrição delas. O evento do chat SHALL NOT levar o texto das mensagens, as reações, os nomes nem o nome da conversa.
 
@@ -152,6 +155,14 @@ Um tipo novo SHALL entrar nessa tabela, com quem o recebe, antes de ser gravado.
 #### Scenario: Mensagem da TI à pessoa
 - **WHEN** Ana manda uma mensagem no #1041, de Fernanda Rocha
 - **THEN** quem vê os chamados nos locais do #1041 e as sessões de Fernanda recebem o evento `chamados.mudaram`, sem o texto
+
+#### Scenario: Aba configurada
+- **WHEN** quem opera o servidor muda o contato da aba
+- **THEN** todas as abas da organização recebem o evento `configuracao-da-aba.mudou`, sem o contato, e nenhuma tela da web recebe
+
+#### Scenario: Computador bloqueado
+- **WHEN** quem opera o servidor bloqueia o PC-FIN-09
+- **THEN** a aba do PC-FIN-09 recebe o evento `bloqueio-da-aba.mudou` e o fim da sessão dela, e a aba do PC-FIN-10 não recebe
 
 ### Requirement: Aviso depois do commit
 
