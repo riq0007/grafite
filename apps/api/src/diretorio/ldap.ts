@@ -127,12 +127,33 @@ function usuarioDa(entrada: Entry, atributoDoUsuario: string): UsuarioDoDiretori
   };
 }
 
-function grupoDa(entrada: Entry): GrupoDoDiretorio {
-  return {
-    dn: entrada.dn,
-    nome: um(entrada, 'cn') ?? entrada.dn,
-    membros: valores(entrada, 'member').length,
-  };
+/** A faixa do `member` que o AD manda acima de 1.500 membros (o MaxValRange), como `member;range=0-1499`. */
+function faixaDoMember(entrada: Entry): { fim: string; quantos: number } | null {
+  for (const chave of Object.keys(entrada)) {
+    const fim = /^member;range=\d+-(\d+|\*)$/i.exec(chave)?.[1];
+    if (fim) return { fim, quantos: valores(entrada, chave).length };
+  }
+  return null;
+}
+
+/**
+ * O grupo com o número de membros. Acima de 1.500, o AD manda o `member` em faixas, e as seguintes
+ * vêm a pedido, até a última, que termina em `*`.
+ */
+async function grupoDa(cliente: Client, entrada: Entry): Promise<GrupoDoDiretorio> {
+  let faixa = faixaDoMember(entrada);
+  let membros = faixa ? faixa.quantos : valores(entrada, 'member').length;
+  while (faixa && faixa.fim !== '*') {
+    const { searchEntries } = await cliente.search(entrada.dn, {
+      scope: 'base',
+      filter: '(objectClass=*)',
+      attributes: [`member;range=${Number(faixa.fim) + 1}-*`],
+    });
+    const [seguinte] = searchEntries;
+    faixa = seguinte ? faixaDoMember(seguinte) : null;
+    membros += faixa?.quantos ?? 0;
+  }
+  return { dn: entrada.dn, nome: um(entrada, 'cn') ?? entrada.dn, membros };
 }
 
 /**
@@ -308,7 +329,11 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
           attributes: ['cn', 'member'],
           sizeLimit: limite,
         });
-        return searchEntries.slice(0, limite).map(grupoDa);
+        const grupos: GrupoDoDiretorio[] = [];
+        for (const entrada of searchEntries.slice(0, limite)) {
+          grupos.push(await grupoDa(cliente, entrada));
+        }
+        return grupos;
       }),
 
     grupo: (dn) =>
@@ -320,7 +345,7 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
             attributes: ['cn', 'member'],
           });
           const [entrada] = searchEntries;
-          return entrada ? grupoDa(entrada) : null;
+          return entrada ? await grupoDa(cliente, entrada) : null;
         } catch (erro) {
           if (erro instanceof NoSuchObjectError) return null;
           throw erro;

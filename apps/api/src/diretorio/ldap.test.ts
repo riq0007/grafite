@@ -26,6 +26,8 @@ const { estado } = vi.hoisted(() => ({
     paginas: [] as Record<string, unknown>[][],
     erroDoModify: null as Error | null,
     erroDaConexao: null as Error | null,
+    /** A entrada que o AD devolve quando o pedido é de uma faixa do `member`, pelo atributo pedido. */
+    faixas: new Map<string, Record<string, unknown>>(),
   },
 }));
 
@@ -43,7 +45,9 @@ vi.mock('ldapts', async (original) => {
     }
     async search(base: string, opcoes: unknown) {
       estado.chamadas.push({ metodo: 'search', argumentos: [base, opcoes] });
-      return { searchEntries: estado.entradas, searchReferences: [] };
+      const pedido = (opcoes as { attributes?: string[] }).attributes?.[0];
+      const faixa = pedido ? estado.faixas.get(pedido) : undefined;
+      return { searchEntries: faixa ? [faixa] : estado.entradas, searchReferences: [] };
     }
     async *searchPaginated(base: string, opcoes: unknown) {
       estado.chamadas.push({ metodo: 'searchPaginated', argumentos: [base, opcoes] });
@@ -88,6 +92,7 @@ beforeEach(() => {
   estado.paginas = [];
   estado.erroDoModify = null;
   estado.erroDaConexao = null;
+  estado.faixas = new Map();
 });
 
 const chamadas = (metodo: string) =>
@@ -243,6 +248,32 @@ describe('o teste e as buscas', () => {
     expect(await conectarPeloLdap(ACESSO).buscarGrupos('TI', 50)).toEqual([
       { dn: 'CN=TI-Suporte,OU=Grupos,DC=empresa,DC=local', nome: 'TI-Suporte', membros: 2 },
     ]);
+  });
+
+  it('conta os membros do grupo grande pelas faixas do AD', async () => {
+    // Acima de 1.500 membros (o MaxValRange), o AD manda o member em faixas, e as seguintes vêm a
+    // pedido: sem elas, o grupo de 1.600 pessoas aparecia com 0 membros.
+    const dn = 'CN=Todos,OU=Grupos,DC=empresa,DC=local';
+    const membros = (de: number, ate: number) =>
+      Array.from({ length: ate - de + 1 }, (_, i) => `CN=P${de + i},DC=empresa,DC=local`);
+    estado.entradas = [{ dn, cn: 'Todos', 'member;range=0-1499': membros(0, 1499) }];
+    estado.faixas = new Map([
+      ['member;range=1500-*', { dn, 'member;range=1500-2999': membros(1500, 2999) }],
+      ['member;range=3000-*', { dn, 'member;range=3000-*': membros(3000, 3199) }],
+    ]);
+    const cliente = conectarPeloLdap(ACESSO);
+    expect(await cliente.grupo(dn)).toEqual({ dn, nome: 'Todos', membros: 3200 });
+    expect(
+      chamadas('search').map(([base, opcoes]) => [
+        base,
+        (opcoes as { attributes: string[] }).attributes,
+      ]),
+    ).toEqual([
+      [dn, ['cn', 'member']],
+      [dn, ['member;range=1500-*']],
+      [dn, ['member;range=3000-*']],
+    ]);
+    expect(await cliente.buscarGrupos('Todos', 50)).toEqual([{ dn, nome: 'Todos', membros: 3200 }]);
   });
 
   it('para no limite também com o AD que não o segue, como o Samba', async () => {
