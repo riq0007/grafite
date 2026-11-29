@@ -3,7 +3,8 @@
 use std::io;
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_BROKEN_PIPE, ERROR_MORE_DATA, ERROR_PIPE_CONNECTED, HANDLE,
+    CloseHandle, ERROR_BROKEN_PIPE, ERROR_MORE_DATA, ERROR_NO_DATA, ERROR_PIPE_CONNECTED,
+    ERROR_PIPE_NOT_CONNECTED, HANDLE,
 };
 use windows::Win32::Security::{RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY};
 use windows::Win32::Storage::FileSystem::{
@@ -76,6 +77,8 @@ impl Instancia {
             Ok(()) => Ok(()),
             // A aba abriu entre o criar e o esperar.
             Err(erro) if erro.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(()),
+            // A aba abriu e já fechou entre o criar e o esperar.
+            Err(erro) if fechado(&erro) => Err(Erro::Fechado),
             Err(erro) => Err(io::Error::from(erro).into()),
         }
     }
@@ -134,6 +137,13 @@ impl Drop for Volta {
     }
 }
 
+/// O outro lado fechou: o pipe quebrado, o que fechou antes do esperar e o que já se desligou.
+fn fechado(erro: &windows::core::Error) -> bool {
+    [ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED]
+        .iter()
+        .any(|codigo| erro.code() == codigo.to_hresult())
+}
+
 /// Lê uma mensagem inteira. A que passa do tamanho é recusada, sem ler o resto.
 pub(crate) fn ler(pipe: HANDLE) -> Result<Vec<u8>, Erro> {
     let mut mensagem = vec![0_u8; TAMANHO_MAXIMO];
@@ -145,7 +155,7 @@ pub(crate) fn ler(pipe: HANDLE) -> Result<Vec<u8>, Erro> {
             Ok(mensagem)
         }
         Err(erro) if erro.code() == ERROR_MORE_DATA.to_hresult() => Err(Erro::MensagemGrande),
-        Err(erro) if erro.code() == ERROR_BROKEN_PIPE.to_hresult() => Err(Erro::Fechado),
+        Err(erro) if fechado(&erro) => Err(Erro::Fechado),
         Err(erro) => Err(io::Error::from(erro).into()),
     }
 }
@@ -160,7 +170,7 @@ pub(crate) fn escrever(pipe: HANDLE, mensagem: &[u8]) -> Result<(), Erro> {
     match unsafe { WriteFile(pipe, Some(mensagem), Some(&raw mut escritos), None) } {
         Ok(()) if escritos as usize == mensagem.len() => Ok(()),
         Ok(()) => Err(io::Error::from(io::ErrorKind::WriteZero).into()),
-        Err(erro) if erro.code() == ERROR_BROKEN_PIPE.to_hresult() => Err(Erro::Fechado),
+        Err(erro) if fechado(&erro) => Err(Erro::Fechado),
         Err(erro) => Err(io::Error::from(erro).into()),
     }
 }
