@@ -288,7 +288,11 @@ mod testes {
         let grande = vec![b'a'; TAMANHO_MAXIMO + 1];
         assert!(matches!(cliente.pedir(&grande), Err(Erro::MensagemGrande)));
         drop(cliente);
-        assert!(matches!(linha.join().expect("a linha"), Err(Erro::Fechado)));
+        let servidor = linha.join().expect("a linha");
+        assert!(
+            matches!(servidor, Err(Erro::Fechado)),
+            "o servidor viu {servidor:?}"
+        );
     }
 
     #[test]
