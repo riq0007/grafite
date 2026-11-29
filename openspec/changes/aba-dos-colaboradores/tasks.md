@@ -254,7 +254,7 @@ Vale o modo rápido do `docs/agentes.md` até a `chamados-da-ti` ir para a produ
   - os comandos no `CLAUDE.md`.
 
   Verificar: `openspec validate --strict` e a leitura do runbook.
-- [ ] 7.2 A pilha (`e2e-pilha/caminho.spec.ts`): a aba simulada pelas rotas, com o aparelho, a pessoa do AD falso, o bilhete e o chat da aba com a sessão dele. A casca recusa essa sessão.
+- [x] 7.2 A pilha (`e2e-pilha/caminho.spec.ts`): a aba simulada pelas rotas, com o aparelho, a pessoa do AD falso, o bilhete e o chat da aba com a sessão dele. A casca recusa essa sessão.
 
   Verificar: `pnpm test:e2e:pilha`.
 - [ ] 7.3 A conferência numa VM Windows de testes:

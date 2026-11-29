@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createECDH, createHash, createHmac, randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,7 @@ import {
 } from '@grafite/domain';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import pg from 'pg';
+import { bytesDoSid, type EntradaDoAdFalso, iniciarAdFalso } from '../../api/test/ad-falso.ts';
 import { decifrarPush } from '../../api/test/canais.ts';
 import { csvDoExcel, xlsxDeTabela } from '../../api/test/planilhas.ts';
 import { iniciarSimuladorControlId } from '../../collector/test/simulador-control-id.ts';
@@ -87,7 +88,10 @@ import { ENDERECO_DA_PILHA } from './subir.ts';
 // abre um chamado em nome de Carla Dias, o assume, responde com o laudo em PDF e o resolve. Com o
 // chat (change chat-com-chamados), a conta de Carla, só com o chat e o pedido pelo chat, entra no app
 // do chat, fora da casca, e transforma a mensagem que escreve na equipe dela num chamado; a resposta
-// da administradora no chamado chega à tela aberta de Carla, noutro navegador, sem recarregar.
+// da administradora no chamado chega à tela aberta de Carla, noutro navegador, sem recarregar. Com a
+// aba dos colaboradores (change aba-dos-colaboradores), o teste faz o papel da aba pelas rotas: o
+// computador, a sessão pelo Windows de uma pessoa do AD falso da pilha, a resposta por ver e o
+// bilhete, que abre o chat da aba noutro navegador; fora do chat, a sessão dele é recusada.
 
 declare global {
   interface Window {
@@ -294,6 +298,116 @@ const carregada = (imagem: Locator) =>
     .toBeGreaterThan(0);
 
 /** As ações da auditoria da organização, em ordem, lidas como a API lê: pelo papel da aplicação. */
+/** A raiz do repositório, de onde o teste roda o comando no servidor, como a pilha. */
+const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+/**
+ * O AD falso da pilha (change aba-dos-colaboradores, design, decisão 14): a conta de serviço,
+ * Fernanda Rocha com o SID do Windows dela, e o grupo dela, que a administradora mapeia.
+ */
+const BASE_DO_AD = 'DC=empresa,DC=local';
+const GRUPO_NO_AD = `CN=Grafite Colaboradores,OU=Grupos,${BASE_DO_AD}`;
+const FERNANDA_NO_AD = `CN=Fernanda Rocha,OU=Pessoas,${BASE_DO_AD}`;
+const SID_DA_FERNANDA = 'S-1-5-21-1004336348-1177238915-682003330-1105';
+const SENHA_DO_SERVICO_NO_AD = 'lanterna cobre vento';
+const ENTRADAS_DO_AD: EntradaDoAdFalso[] = [
+  {
+    dn: `CN=svc-grafite,OU=Servicos,${BASE_DO_AD}`,
+    senha: SENHA_DO_SERVICO_NO_AD,
+    atributos: {
+      objectClass: ['top', 'person', 'organizationalPerson', 'user'],
+      objectCategory: ['person'],
+      cn: ['svc-grafite'],
+      sAMAccountName: ['svc-grafite'],
+      userPrincipalName: ['svc-grafite@empresa.local'],
+      userAccountControl: ['66048'],
+    },
+  },
+  {
+    dn: FERNANDA_NO_AD,
+    atributos: {
+      objectClass: ['top', 'person', 'organizationalPerson', 'user'],
+      objectCategory: ['person'],
+      cn: ['Fernanda Rocha'],
+      sAMAccountName: ['fernanda.rocha'],
+      displayName: ['Fernanda Rocha'],
+      mail: ['fernanda.rocha@empresa.com.br'],
+      userAccountControl: ['512'],
+      memberOf: [GRUPO_NO_AD],
+      objectSid: [bytesDoSid(SID_DA_FERNANDA)],
+    },
+  },
+  {
+    dn: GRUPO_NO_AD,
+    atributos: {
+      objectClass: ['top', 'group'],
+      objectCategory: ['group'],
+      cn: ['Grafite Colaboradores'],
+      member: [FERNANDA_NO_AD],
+    },
+  },
+];
+
+/** A aba chega à API com um endereço próprio, como os navegadores. */
+const ENDERECO_DA_ABA = '198.51.100.14';
+const ORIGEM_DA_PILHA = `http://localhost:${PORTA_DA_PILHA}`;
+
+/** Uma chamada às rotas da aba como a aba as faz: com o token no Authorization, sem cookie. */
+async function pelaAba<T>(
+  caminho: string,
+  { token, corpo }: { token?: string; corpo?: unknown } = {},
+) {
+  const resposta = await fetch(new URL(`/api${caminho}`, ORIGEM_DA_PILHA), {
+    method: corpo === undefined ? 'GET' : 'POST',
+    headers: {
+      'X-Forwarded-For': ENDERECO_DA_ABA,
+      ...(token && { authorization: `Bearer ${token}` }),
+      ...(corpo !== undefined && { 'content-type': 'application/json' }),
+    },
+    body: corpo === undefined ? undefined : JSON.stringify(corpo),
+  });
+  return { status: resposta.status, corpo: (await resposta.json()) as T };
+}
+
+interface EstadoDaAba {
+  naoLidas: number | null;
+  respostasNovas: number | null;
+  porVer: {
+    quantas: number;
+    ultima: { quem: string; numero: number; titulo: string; momento: string } | null;
+  } | null;
+}
+
+/** A conexão de eventos da aba, lida enquanto o teste segue: os nomes dos eventos que chegaram. */
+async function eventosDaAba(token: string) {
+  const parar = new AbortController();
+  const resposta = await fetch(new URL('/api/aba/eventos', ORIGEM_DA_PILHA), {
+    headers: { 'X-Forwarded-For': ENDERECO_DA_ABA, authorization: `Bearer ${token}` },
+    signal: parar.signal,
+  });
+  expect(resposta.status).toBe(200);
+  const leitor = resposta.body?.getReader();
+  let texto = '';
+  const leitura = (async () => {
+    const decodificador = new TextDecoder();
+    for (;;) {
+      const pedaco = await leitor?.read();
+      if (!pedaco || pedaco.done) return;
+      texto += decodificador.decode(pedaco.value, { stream: true });
+    }
+  })().catch(() => {
+    // A leitura para quando o teste fecha a conexão.
+  });
+  return {
+    texto: () => texto,
+    nomes: () => [...texto.matchAll(/^event: (\S+)$/gm)].map(([, nome]) => nome),
+    fechar: async () => {
+      parar.abort();
+      await leitura;
+    },
+  };
+}
+
 async function acoesDaAuditoria(): Promise<string[]> {
   const pool = new pg.Pool({ connectionString: process.env.GRAFITE_PILHA_URL_DO_BANCO });
   try {
@@ -2382,5 +2496,193 @@ test('a primeira conta entra com os dois passos e dá a uma conta nova só as pe
     'chamado.assumido',
     'chamado.aberto',
     'chamado.assumido',
+  ]);
+
+  // 41. A aba dos colaboradores (change aba-dos-colaboradores): a administradora põe no Cofre a
+  // conta de serviço do AD falso da pilha, um servidor LDAP em processo, configura o diretório pela
+  // tela, testa a conexão e mapeia o grupo do AD ao da recepção de Campinas. O teste faz o papel da
+  // aba: cria a chave pelo comando no servidor, registra o computador e abre a sessão pelo Windows
+  // com o SID de Fernanda Rocha, que ganha a conta pelo diretório. A administradora abre um chamado
+  // em nome dela e responde: a conexão de eventos da aba avisa, e o estado traz a resposta por ver.
+  // Com o bilhete, o chat da aba abre o chamado noutro navegador, sem a senha: o chamado aberto sai
+  // da resposta por ver, e o "Marcar como vista", da resposta nova. A sessão do chat na aba não abre o resto do Grafite: a lista dos ativos recusa com
+  // o código do alcance, e o chat segue aberto.
+  const ad = await iniciarAdFalso(ENTRADAS_DO_AD);
+  let eventos: Awaited<ReturnType<typeof eventosDaAba>> | undefined;
+  const doChatDaAba = await browser.newContext({
+    baseURL: test.info().project.use.baseURL,
+    serviceWorkers: 'block',
+    ...doEndereco(13),
+  });
+  try {
+    await trocarDeEndereco(page, 12);
+    await page.goto('/cofre');
+    await page.getByRole('button', { name: 'Novo segredo' }).first().click();
+    await page.getByRole('textbox', { name: 'Nome' }).fill('Conta do Grafite no AD');
+    await selecionar(page, 'Tipo', 'Conta de serviço');
+    await selecionar(page, 'Classificação', 'Aplicação');
+    await page.getByRole('textbox', { name: 'Identificador' }).fill('svc-grafite@empresa.local');
+    await page.getByLabel(/^Valor/).fill(SENHA_DO_SERVICO_NO_AD);
+    await page.getByRole('button', { name: 'Cadastrar', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Conta do Grafite no AD/ }),
+    ).toBeVisible();
+
+    await page.goto('/administracao/diretorio');
+    await page.getByRole('textbox', { name: 'Servidor' }).fill(ad.url);
+    await page.getByRole('textbox', { name: 'Base DN' }).fill(BASE_DO_AD);
+    await selecionar(page, 'Conta de serviço', 'Conta do Grafite no AD');
+    await page
+      .getByText('Entrada pelo AD: quem não tem conta local entra com o usuário e a senha do AD', {
+        exact: true,
+      })
+      .click();
+    await page.getByRole('button', { name: 'Testar a conexão' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Conexão testada' })).toBeVisible();
+    await page.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(page.getByText('Diretório salvo.')).toBeVisible();
+    const mapeamento = page.getByRole('form', { name: 'Novo mapeamento' });
+    await mapeamento.getByRole('textbox', { name: 'Buscar o grupo do AD' }).fill('Colaboradores');
+    await mapeamento.getByRole('button', { name: 'Buscar no AD' }).click();
+    await selecionar(page, 'Grupo do AD', 'Grafite Colaboradores');
+    await selecionar(page, 'Grupo do Grafite', 'Recepção de Campinas');
+    await mapeamento.getByRole('button', { name: 'Mapear', exact: true }).click();
+    await expect(page.getByText('Grafite Colaboradores mapeado.')).toBeVisible();
+
+    const saidaDaChave = execFileSync(
+      process.execPath,
+      [
+        join(RAIZ, 'apps', 'api', 'scripts', 'grafite.ts'),
+        'aba',
+        'chave',
+        'criar',
+        '--endereco',
+        ENDERECO_DA_PILHA,
+      ],
+      {
+        cwd: RAIZ,
+        env: { ...process.env, GRAFITE_DATABASE_URL: process.env.GRAFITE_PILHA_URL_DO_BANCO },
+        encoding: 'utf8',
+      },
+    );
+    const chave = /Chave da aba: (\S+)/.exec(saidaDaChave)?.[1] ?? '';
+    expect(chave, saidaDaChave).not.toBe('');
+    const aparelho = await pelaAba<{ token: string; entrada: string }>('/aba/aparelho', {
+      corpo: {
+        chave,
+        identificadorDaMaquina: 'maquina-da-recepcao-01',
+        nome: 'PC-REC-01',
+        versao: '0.1.0',
+        entradaSugerida: 'windows',
+      },
+    });
+    expect(aparelho.status, JSON.stringify(aparelho.corpo)).toBe(200);
+    expect(aparelho.corpo.entrada).toBe('windows');
+    const sessaoDaAba = await pelaAba<{ token: string; pessoa: { nome: string } }>('/aba/sessao', {
+      token: aparelho.corpo.token,
+      corpo: {
+        entrada: 'windows',
+        sid: SID_DA_FERNANDA,
+        usuarioDoWindows: 'EMPRESA\\fernanda.rocha',
+      },
+    });
+    expect(sessaoDaAba.status, JSON.stringify(sessaoDaAba.corpo)).toBe(200);
+    expect(sessaoDaAba.corpo.pessoa.nome).toBe('Fernanda Rocha');
+    const daSessao = sessaoDaAba.corpo.token;
+    const estado = async () =>
+      (await pelaAba<EstadoDaAba>('/aba/estado', { token: daSessao })).corpo;
+    expect(await estado()).toMatchObject({
+      respostasNovas: 0,
+      porVer: { quantas: 0, ultima: null },
+    });
+    eventos = await eventosDaAba(daSessao);
+    const conexao = eventos;
+    await expect.poll(conexao.texto).toMatch(/^retry: 3000$/m);
+
+    await page.goto('/chamados');
+    await page.getByRole('button', { name: 'Novo chamado' }).click();
+    const abertura = page.getByRole('dialog', { name: 'Novo chamado' });
+    await escolherSugestao(page, 'Quem pediu', 'Fernanda', 'Fernanda Rocha');
+    await escolher(page, 'Tipo', 'Outro');
+    await abertura
+      .getByRole('textbox', { name: 'Conte o que aconteceu' })
+      .fill('O e-mail não chega no celular.');
+    await abertura.getByRole('button', { name: 'Abrir o chamado' }).click();
+    await page
+      .getByRole('region', { name: /Avisos/ })
+      .locator('[data-situacao]')
+      .filter({ hasText: 'Chamado #4 aberto.' })
+      .getByRole('button', { name: 'Abrir', exact: true })
+      .click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'O e-mail não chega no celular. #4' }),
+    ).toBeVisible();
+    await expect(page.getByText(/^· atende desde /)).toBeVisible();
+    const antesDaResposta = conexao.nomes().length;
+    const escrever = page.getByRole('region', { name: 'Escrever no chamado' });
+    await escrever
+      .getByRole('textbox', { name: 'Mensagem para Fernanda' })
+      .fill('Refiz a conta de e-mail no seu celular. Chegou?');
+    await escrever.getByRole('button', { name: 'Enviar para Fernanda', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Conversa', exact: true })).toContainText(
+      'Refiz a conta de e-mail no seu celular. Chegou?',
+    );
+    // A resposta chegando: o evento na conexão da aba e, na releitura, a resposta por ver.
+    await expect.poll(() => conexao.nomes().slice(antesDaResposta)).toContain('chamados.mudaram');
+    await expect.poll(estado).toMatchObject({
+      respostasNovas: 1,
+      porVer: {
+        quantas: 1,
+        ultima: { quem: 'Ana Souza', numero: 4, titulo: 'O e-mail não chega no celular.' },
+      },
+    });
+
+    const bilhete = await pelaAba<{ bilhete: string }>('/aba/bilhete', {
+      token: daSessao,
+      corpo: { destino: 'chamado', numero: 4 },
+    });
+    expect(bilhete.status, JSON.stringify(bilhete.corpo)).toBe(200);
+    const daFernanda = await doChatDaAba.newPage();
+    await daFernanda.goto(`/chat/entrar#${bilhete.corpo.bilhete}`);
+    await expect(daFernanda).toHaveURL(/\/chat\/chamados\/4$/);
+    const doChamado = daFernanda.getByRole('region', { name: 'Conversa do chamado' });
+    await expect(doChamado).toContainText('Refiz a conta de e-mail no seu celular. Chegou?');
+    // Aberto, o chamado sai da resposta por ver; a resposta nova fica até o "Marcar como vista".
+    await expect
+      .poll(estado)
+      .toMatchObject({ respostasNovas: 1, porVer: { quantas: 0, ultima: null } });
+    await doChamado.getByRole('button', { name: 'Marcar como vista' }).click();
+    await expect(doChamado.getByText('Resposta nova', { exact: true })).toHaveCount(0);
+    await expect
+      .poll(estado)
+      .toMatchObject({ respostasNovas: 0, porVer: { quantas: 0, ultima: null } });
+
+    // A casca recusa a sessão do chat na aba: o /api/sessao diz naAba, e a lista dos ativos, fora do
+    // alcance, recusa com o código próprio, e não como sem sessão.
+    const lida = await daFernanda.request.get('/api/sessao');
+    expect(await lida.json()).toMatchObject({ sessao: { naAba: true } });
+    const ativos = await daFernanda.request.get('/api/ativos');
+    expect(ativos.status()).toBe(403);
+    expect(await ativos.json()).toMatchObject({
+      type: 'urn:grafite:problema:fora-do-alcance-da-aba',
+      detail: 'Fora do que o chat da aba pode fazer.',
+    });
+    await expect(doChamado).toBeVisible();
+  } finally {
+    await eventos?.fechar();
+    await doChatDaAba.close();
+    await ad.fechar();
+  }
+  const acoesDaAba = await acoesDaAuditoria();
+  expect(acoesDaAba.filter((acao) => /-da-aba\./.test(acao))).toEqual([
+    'chave-da-aba.criada',
+    'aparelho-da-aba.registrado',
+    'sessao-da-aba.aberta',
+    'sessao-do-chat-da-aba.aberta',
+  ]);
+  expect(acoesDaAba.filter((acao) => acao.startsWith('diretorio.'))).toEqual([
+    'diretorio.configurado',
+    'diretorio.mapeamento-criado',
+    'diretorio.conta-criada',
   ]);
 });
