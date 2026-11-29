@@ -333,6 +333,21 @@ A documentação, na tarefa 7.1. A spec mestre ganhou a exceção da seção 2.4
 
 A pilha, na tarefa 7.2. O passo 41 do `caminho.spec.ts` faz o papel da aba pelas rotas, com o AD falso da decisão 14 em `apps/api/test/ad-falso.ts`: um servidor LDAP em processo, no 127.0.0.1, que fala o pouco do LDAP v3 que o cliente do diretório usa (o bind simples, a busca com o escopo, o filtro, os atributos pedidos, o limite e a paginação numa página só), com o `objectSid` em bytes. Antes da pilha, ele passou por todas as buscas do `conectarPeloLdap` de verdade. A administradora põe a conta de serviço no Cofre, configura o diretório pela tela, testa a conexão e mapeia o grupo do AD ao da recepção de Campinas. O teste cria a chave pelo comando no servidor, registra o computador e abre a sessão pelo Windows com o SID de Fernanda Rocha, que ganha a conta pelo diretório. A resposta da administradora num chamado dela chega pela conexão de eventos da aba, com o `chamados.mudaram`, e o estado traz a resposta por ver, com quem respondeu. O bilhete abre o chamado no chat da aba, noutro navegador, sem a senha: o chamado aberto sai da resposta por ver, e o "Marcar como vista" tira a resposta nova, que fica até ele. A casca recusa a sessão: o `/api/sessao` diz `naAba`, e a lista dos ativos responde o 403 do alcance, com o chat aberto. O passo achou dois desvios, corrigidos à parte. O cliente do diretório mandava as opções do TLS também ao `ldap://`, e o ldapts, com elas, abre o TLS na porta do LDAP: nenhum AD configurado pelo `ldap://` conectava. E a recusa fora do alcance tinha outra frase que a da spec. Com o passo, o caminho leva 4,0 min na máquina.
 
+A VM, na tarefa 7.3. A conferência rodou no Hyper-V: o AD da Microsoft num Windows Server 2019, com a AC do domínio no `ldaps://`, e o computador da recepção noutro, no domínio, com a área de trabalho remota. A API do desenvolvimento ficou atrás de um proxy TLS no endereço da organização de teste. Antes, um AD do Samba no Docker serviu à busca e ao mapeamento. O roteiro e as fotos ficam em `.grafite/revisoes/aba-dos-colaboradores/vm/`. Passaram:
+- o MSI com as propriedades, instalado como administrador fora da sessão das pessoas;
+- a entrada pelo Windows, com o `objectSid` em bytes e a forma `S-1-5-…` aceita no filtro do AD;
+- o usuário local;
+- a entrada pela senha com duas pessoas, uma no console e outra pela área de trabalho remota, e a tela bloqueada, que só termina a sessão de quem a bloqueou;
+- a resposta chegando em cerca de 4 s, e a dada com a VM suspensa, 5 s depois da volta;
+- o bloqueio, e o desbloqueio na conferência de 10 minutos;
+- a desinstalação.
+
+Ela achou quatro desvios, corrigidos à parte:
+- o Samba ignora o `sizeLimit`, e o cliente do diretório corta no limite;
+- o AD manda o `member` em faixas acima de 1.500 valores, e o cliente pede as seguintes;
+- o serviço importava o `VCRUNTIME140.dll`, que um Windows limpo não tem, e o MSI falhava com o erro 1920. O serviço liga o runtime como a aba, e a conferência do MSI recusa o runtime;
+- a desinstalação fora da sessão das pessoas, como a do Intune, deixava a aba aberta em cada sessão, porque o Restart Manager só fecha os programas da sessão de quem instala. Sem o serviço e sem o programa no disco por um minuto, a aba fecha; na troca de versão, o programa volta em segundos, e ela fica.
+
 O ponto do aviso pulsa por 1.400 ms e para, e não até a pessoa abrir, como o LEIA do m06 descreve. O ANTISLOP só deixa o movimento contínuo para o que está carregando. O texto do aviso fica, e o 5.4 confere o m06 com essa diferença escrita.
 
 ### 8. A tela maior e o chat
@@ -426,7 +441,7 @@ O `tauri build` gera o MSI pelo WiX, com um fragmento próprio (`src-tauri/wix/s
 - instala e inicia o serviço (`ServiceInstall` e `ServiceControl`);
 - grava as três propriedades em `HKLM\SOFTWARE\Grafite\Aba`, com a permissão só do sistema e dos administradores. A `GRAFITE_CHAVE` é `Hidden`, para não ir ao log do MSI;
 - põe a aba no `Run` da máquina;
-- na desinstalação de verdade (`REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE`), para o serviço e apaga o `%ProgramData%\Grafite\Aba` e o `HKLM\SOFTWARE\Grafite\Aba`. A troca de versão não limpa nada: o aparelho segue com o mesmo token, sem precisar da chave, que o runbook manda trocar depois de cada onda. O `%LOCALAPPDATA%` de cada pessoa (o WebView2, o token e o log) fica: o MSI por máquina não alcança o perfil de cada uma.
+- na desinstalação de verdade (`REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE`), para o serviço e apaga o `%ProgramData%\Grafite\Aba` e o `HKLM\SOFTWARE\Grafite\Aba`. A troca de versão não limpa nada: o aparelho segue com o mesmo token, sem precisar da chave, que o runbook manda trocar depois de cada onda. O `%LOCALAPPDATA%` de cada pessoa (o WebView2, o token e o log) fica: o MSI por máquina não alcança o perfil de cada uma. A aba aberta em cada sessão fecha sozinha: sem o serviço e sem o programa no disco por um minuto (tarefa 7.3).
 
 O serviço lê a chave sempre que ela aparece no registro e ele não tem token, ou o token foi recusado. Depois de registrar, apaga a chave. A TI repõe a chave por um script do Intune depois de restaurar um backup do servidor.
 

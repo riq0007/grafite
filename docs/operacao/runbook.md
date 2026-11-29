@@ -927,7 +927,7 @@ O token do computador vale só no endereço que o deu: com outro `Servidor` no r
 
 ### Desinstalação
 
-O MSI desinstalado pelo Intune para o serviço e apaga o `%ProgramData%\Grafite\Aba` e o `HKLM\SOFTWARE\Grafite\Aba`. O `%LOCALAPPDATA%\Grafite\Aba` de cada pessoa, com os dados do WebView2, o token da sessão, cifrado, e o log da aba, fica: o MSI por máquina não alcança o perfil de cada uma. O computador continua no `aba aparelhos`: bloqueie-o, se ele não deve voltar.
+O MSI desinstalado pelo Intune para o serviço e apaga o `%ProgramData%\Grafite\Aba` e o `HKLM\SOFTWARE\Grafite\Aba`. A aba aberta na sessão de cada pessoa fecha sozinha em até 2 minutos. O `%LOCALAPPDATA%\Grafite\Aba` de cada pessoa, com os dados do WebView2, o token da sessão, cifrado, e o log da aba, fica: o MSI por máquina não alcança o perfil de cada uma. O computador continua no `aba aparelhos`: bloqueie-o, se ele não deve voltar.
 
 ## E-mail e push
 

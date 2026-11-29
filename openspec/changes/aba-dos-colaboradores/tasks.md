@@ -257,7 +257,7 @@ Vale o modo rápido do `docs/agentes.md` até a `chamados-da-ti` ir para a produ
 - [x] 7.2 A pilha (`e2e-pilha/caminho.spec.ts`): a aba simulada pelas rotas, com o aparelho, a pessoa do AD falso, o bilhete e o chat da aba com a sessão dele. A casca recusa essa sessão.
 
   Verificar: `pnpm test:e2e:pilha`.
-- [ ] 7.3 A conferência numa VM Windows de testes:
+- [x] 7.3 A conferência numa VM Windows de testes:
   - o MSI instalado com as propriedades;
   - a entrada pelo Windows com a conta de teste do AD e o SID no filtro, com o `objectSid` vindo em bytes pelo `explicitBufferAttributes` e a forma `S-1-5-…` aceita no filtro (senão, a forma binária escapada);
   - o usuário local;
