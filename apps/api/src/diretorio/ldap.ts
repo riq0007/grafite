@@ -158,7 +158,11 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
       url: acesso.servidor,
       connectTimeout: PRAZO_DA_CONEXAO,
       timeout: PRAZO_DO_PEDIDO,
-      tlsOptions: opcoesDoTls(acesso),
+      // O ldapts abre o TLS com qualquer opção dele, também no ldap://, e o AD não fala TLS na porta
+      // do LDAP: as opções vão só ao ldaps://.
+      ...(acesso.servidor.toLowerCase().startsWith('ldaps://') && {
+        tlsOptions: opcoesDoTls(acesso),
+      }),
       strictDN: false,
     });
   const atributos = [acesso.atributoDoUsuario, ...ATRIBUTOS_DO_USUARIO];

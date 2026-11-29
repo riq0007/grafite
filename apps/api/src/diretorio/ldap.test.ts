@@ -311,4 +311,12 @@ describe('a AC do servidor no TLS', () => {
     await conectarPeloLdap({ ...ACESSO, conferirCertificado: false }).contarUsuarios(1000);
     expect(opcoesDoCliente()).toEqual({ rejectUnauthorized: false });
   });
+
+  it('pelo ldap://, sem as opções do TLS: com elas, o ldapts abriria o TLS na porta do LDAP', async () => {
+    estado.paginas = [[]];
+    await conectarPeloLdap({ ...ACESSO, servidor: 'ldap://dc01.empresa.local:389' }).contarUsuarios(
+      1000,
+    );
+    expect(opcoesDoCliente()).toBeUndefined();
+  });
 });
