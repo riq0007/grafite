@@ -211,7 +211,10 @@ describe('as rotas do alcance', () => {
     for (const url of ['/conta/sessoes', '/chamados/abertura', '/locais']) {
       const r = await cliente.consultar(url, chat.entrada);
       expect(r.statusCode, `${url}: ${r.body}`).toBe(403);
-      expect(r.json()).toMatchObject({ type: 'urn:grafite:problema:fora-do-alcance-da-aba' });
+      expect(r.json()).toMatchObject({
+        type: 'urn:grafite:problema:fora-do-alcance-da-aba',
+        detail: 'Fora do que o chat da aba pode fazer.',
+      });
     }
     const foto = await cliente.enviar('PATCH', '/conta/preferencias', chat.entrada, {});
     expect(foto.statusCode).toBe(403);

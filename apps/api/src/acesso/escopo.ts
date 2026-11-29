@@ -181,7 +181,7 @@ export const foraDoAlcanceDaAba = () =>
     codigo: 'fora-do-alcance-da-aba',
     status: 403,
     titulo: 'Fora do chat da aba',
-    detalhe: 'O chat da aba não abre esta parte do Grafite. Abra o Grafite no navegador.',
+    detalhe: 'Fora do que o chat da aba pode fazer.',
   });
 
 export const semSessao = () =>
