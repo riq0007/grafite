@@ -75,6 +75,45 @@ const um = (entrada: Entry, atributo: string) => valores(entrada, atributo)[0] ?
 
 const ATRIBUTOS_DO_USUARIO = ['displayName', 'cn', 'mail', 'userAccountControl', 'memberOf'];
 
+/**
+ * O SID como o Windows o escreve: `S-1-5` e até 15 subautoridades, sem zeros à esquerda e de 32
+ * bits, só o da autoridade NT. O do computador só no Entra (`S-1-12-…`) fica de fora.
+ */
+const FORMA_DO_SID = /^S-1-5(-(0|[1-9]\d{0,9})){1,15}$/;
+
+export function sidValido(sid: string): boolean {
+  return (
+    FORMA_DO_SID.test(sid) &&
+    sid
+      .split('-')
+      .slice(3)
+      .every((parte) => Number(parte) <= 0xffffffff)
+  );
+}
+
+/**
+ * O `objectSid` binário do AD em texto (MS-DTYP, 2.4.2.2): a revisão, a quantidade de
+ * subautoridades, a autoridade em 48 bits big-endian e cada subautoridade em 32 bits little-endian.
+ * `null` quando os bytes não formam um SID.
+ */
+export function textoDoSid(bytes: Buffer): string | null {
+  if (bytes.length < 8 || bytes[0] !== 1) return null;
+  const quantas = bytes[1] ?? 0;
+  if (quantas > 15 || bytes.length !== 8 + 4 * quantas) return null;
+  const autoridade = bytes.readUIntBE(2, 6);
+  const partes = [`S-1-${autoridade}`];
+  for (let i = 0; i < quantas; i++) partes.push(String(bytes.readUInt32LE(8 + 4 * i)));
+  return partes.join('-');
+}
+
+/** O `objectSid` da entrada, pedido em `explicitBufferAttributes`, em texto. */
+function sidDa(entrada: Entry): string | null {
+  const chave = Object.keys(entrada).find((nome) => nome.toLowerCase() === 'objectsid');
+  const valor = chave ? entrada[chave] : undefined;
+  const bytes = Array.isArray(valor) ? valor[0] : valor;
+  return Buffer.isBuffer(bytes) ? textoDoSid(bytes) : null;
+}
+
 function usuarioDa(entrada: Entry, atributoDoUsuario: string): UsuarioDoDiretorio {
   const usuario = um(entrada, atributoDoUsuario) ?? '';
   const controle = Number(um(entrada, 'userAccountControl'));
@@ -88,12 +127,33 @@ function usuarioDa(entrada: Entry, atributoDoUsuario: string): UsuarioDoDiretori
   };
 }
 
-function grupoDa(entrada: Entry): GrupoDoDiretorio {
-  return {
-    dn: entrada.dn,
-    nome: um(entrada, 'cn') ?? entrada.dn,
-    membros: valores(entrada, 'member').length,
-  };
+/** A faixa do `member` que o AD manda acima de 1.500 membros (o MaxValRange), como `member;range=0-1499`. */
+function faixaDoMember(entrada: Entry): { fim: string; quantos: number } | null {
+  for (const chave of Object.keys(entrada)) {
+    const fim = /^member;range=\d+-(\d+|\*)$/i.exec(chave)?.[1];
+    if (fim) return { fim, quantos: valores(entrada, chave).length };
+  }
+  return null;
+}
+
+/**
+ * O grupo com o número de membros. Acima de 1.500, o AD manda o `member` em faixas, e as seguintes
+ * vêm a pedido, até a última, que termina em `*`.
+ */
+async function grupoDa(cliente: Client, entrada: Entry): Promise<GrupoDoDiretorio> {
+  let faixa = faixaDoMember(entrada);
+  let membros = faixa ? faixa.quantos : valores(entrada, 'member').length;
+  while (faixa && faixa.fim !== '*') {
+    const { searchEntries } = await cliente.search(entrada.dn, {
+      scope: 'base',
+      filter: '(objectClass=*)',
+      attributes: [`member;range=${Number(faixa.fim) + 1}-*`],
+    });
+    const [seguinte] = searchEntries;
+    faixa = seguinte ? faixaDoMember(seguinte) : null;
+    membros += faixa?.quantos ?? 0;
+  }
+  return { dn: entrada.dn, nome: um(entrada, 'cn') ?? entrada.dn, membros };
 }
 
 /**
@@ -119,7 +179,11 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
       url: acesso.servidor,
       connectTimeout: PRAZO_DA_CONEXAO,
       timeout: PRAZO_DO_PEDIDO,
-      tlsOptions: opcoesDoTls(acesso),
+      // O ldapts abre o TLS com qualquer opção dele, também no ldap://, e o AD não fala TLS na porta
+      // do LDAP: as opções vão só ao ldaps://.
+      ...(acesso.servidor.toLowerCase().startsWith('ldaps://') && {
+        tlsOptions: opcoesDoTls(acesso),
+      }),
       strictDN: false,
     });
   const atributos = [acesso.atributoDoUsuario, ...ATRIBUTOS_DO_USUARIO];
@@ -162,6 +226,16 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
     });
   }
 
+  /** O único usuário com o atributo do usuário dado, pela conta de serviço. */
+  const peloUsuario = (usuario: string) =>
+    comServico(async (cliente) => {
+      const { searchEntries } = await buscar(cliente, filtroDoUsuario(acesso, usuario), 2);
+      const [unica] = searchEntries;
+      return searchEntries.length === 1 && unica
+        ? usuarioDa(unica, acesso.atributoDoUsuario)
+        : null;
+    });
+
   const doMembro = (operation: 'add' | 'delete', usuarioDn: string) =>
     new Change({ operation, modification: new Attribute({ type: 'member', values: [usuarioDn] }) });
 
@@ -181,16 +255,12 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
         return quantos;
       }),
 
+    buscarPeloUsuario: (usuario) => peloUsuario(usuario),
+
     async autenticar(usuario, senha) {
       // O AD aceita a senha vazia como entrada anônima: ela nunca chega ao bind.
       if (senha === '') return null;
-      const pessoa = await comServico(async (cliente) => {
-        const { searchEntries } = await buscar(cliente, filtroDoUsuario(acesso, usuario), 2);
-        const [unica] = searchEntries;
-        return searchEntries.length === 1 && unica
-          ? usuarioDa(unica, acesso.atributoDoUsuario)
-          : null;
-      });
+      const pessoa = await peloUsuario(usuario);
       if (!pessoa) return null;
       const cliente = abrir();
       try {
@@ -204,6 +274,24 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
       }
     },
 
+    async buscarPeloSid(sid) {
+      if (!sidValido(sid)) return null;
+      return comServico(async (cliente) => {
+        const { searchEntries } = await cliente.search(acesso.baseDn, {
+          scope: 'sub',
+          filter: `(&${acesso.filtroDasPessoas}(objectSid=${escaparFiltro(sid)}))`,
+          attributes: [...atributos, 'objectSid'],
+          explicitBufferAttributes: ['objectSid'],
+          sizeLimit: 2,
+        });
+        const [unica] = searchEntries;
+        // Só o achado com o mesmo SID: o filtro pelo texto é do AD, e a conferência é daqui.
+        return searchEntries.length === 1 && unica && sidDa(unica) === sid
+          ? usuarioDa(unica, acesso.atributoDoUsuario)
+          : null;
+      });
+    },
+
     buscarUsuarios: (termo, limite) =>
       comServico(async (cliente) => {
         const { searchEntries } = await buscar(
@@ -211,7 +299,10 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
           filtroDaBuscaDeUsuarios(acesso, termo),
           limite,
         );
-        return searchEntries.map((entrada) => usuarioDa(entrada, acesso.atributoDoUsuario));
+        // O Samba ignora o sizeLimit do pedido e devolve todos: o limite se corta aqui também.
+        return searchEntries
+          .slice(0, limite)
+          .map((entrada) => usuarioDa(entrada, acesso.atributoDoUsuario));
       }),
 
     usuario: (dn) =>
@@ -238,7 +329,11 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
           attributes: ['cn', 'member'],
           sizeLimit: limite,
         });
-        return searchEntries.map(grupoDa);
+        const grupos: GrupoDoDiretorio[] = [];
+        for (const entrada of searchEntries.slice(0, limite)) {
+          grupos.push(await grupoDa(cliente, entrada));
+        }
+        return grupos;
       }),
 
     grupo: (dn) =>
@@ -250,7 +345,7 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
             attributes: ['cn', 'member'],
           });
           const [entrada] = searchEntries;
-          return entrada ? grupoDa(entrada) : null;
+          return entrada ? await grupoDa(cliente, entrada) : null;
         } catch (erro) {
           if (erro instanceof NoSuchObjectError) return null;
           throw erro;
@@ -261,7 +356,9 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
       comServico(async (cliente) => {
         const filtro = `(&${acesso.filtroDasPessoas}(memberOf=${escaparFiltro(grupoDn)}))`;
         const { searchEntries } = await buscar(cliente, filtro, limite);
-        return searchEntries.map((entrada) => usuarioDa(entrada, acesso.atributoDoUsuario));
+        return searchEntries
+          .slice(0, limite)
+          .map((entrada) => usuarioDa(entrada, acesso.atributoDoUsuario));
       }),
 
     incluirNoGrupo: (usuarioDn, grupoDn) =>

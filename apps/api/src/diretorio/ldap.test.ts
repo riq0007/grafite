@@ -26,6 +26,8 @@ const { estado } = vi.hoisted(() => ({
     paginas: [] as Record<string, unknown>[][],
     erroDoModify: null as Error | null,
     erroDaConexao: null as Error | null,
+    /** A entrada que o AD devolve quando o pedido é de uma faixa do `member`, pelo atributo pedido. */
+    faixas: new Map<string, Record<string, unknown>>(),
   },
 }));
 
@@ -43,7 +45,9 @@ vi.mock('ldapts', async (original) => {
     }
     async search(base: string, opcoes: unknown) {
       estado.chamadas.push({ metodo: 'search', argumentos: [base, opcoes] });
-      return { searchEntries: estado.entradas, searchReferences: [] };
+      const pedido = (opcoes as { attributes?: string[] }).attributes?.[0];
+      const faixa = pedido ? estado.faixas.get(pedido) : undefined;
+      return { searchEntries: faixa ? [faixa] : estado.entradas, searchReferences: [] };
     }
     async *searchPaginated(base: string, opcoes: unknown) {
       estado.chamadas.push({ metodo: 'searchPaginated', argumentos: [base, opcoes] });
@@ -60,9 +64,10 @@ vi.mock('ldapts', async (original) => {
   return { ...real, Client };
 });
 
-const { conectarPeloLdap } = await import('./ldap.ts');
+const { conectarPeloLdap, textoDoSid } = await import('./ldap.ts');
 
 const ACESSO = {
+  orgId: '019a8000-0000-7000-8000-0000000000a1',
   servidor: 'ldaps://dc01.empresa.local',
   baseDn: 'DC=empresa,DC=local',
   atributoDoUsuario: 'sAMAccountName',
@@ -87,6 +92,7 @@ beforeEach(() => {
   estado.paginas = [];
   estado.erroDoModify = null;
   estado.erroDaConexao = null;
+  estado.faixas = new Map();
 });
 
 const chamadas = (metodo: string) =>
@@ -156,6 +162,63 @@ describe('a entrada pelo AD', () => {
   });
 });
 
+// S-1-5-21-1-2-3-500: a revisão 1, 5 subautoridades, a autoridade 5 e as partes little-endian.
+const SID_EM_BYTES = Buffer.from('010500000000000515000000010000000200000003000000f4010000', 'hex');
+
+describe('a pessoa pelo SID', () => {
+  it('o objectSid binário vira o texto S-1-5-…', () => {
+    expect(textoDoSid(SID_EM_BYTES)).toBe('S-1-5-21-1-2-3-500');
+    expect(
+      textoDoSid(Buffer.from('010500000000000515000000ffffffff0000000000000000e8030000', 'hex')),
+    ).toBe('S-1-5-21-4294967295-0-0-1000');
+    // Sem bytes para as subautoridades que diz ter, ou de outra revisão, não é um SID.
+    expect(textoDoSid(SID_EM_BYTES.subarray(0, 20))).toBeNull();
+    expect(textoDoSid(Buffer.from('020100000000000512000000', 'hex'))).toBeNull();
+  });
+
+  it('busca pelo SID dentro da base e do filtro das pessoas, com o objectSid em bytes', async () => {
+    estado.entradas = [{ ...MARIANA, objectSid: SID_EM_BYTES }];
+    const usuario = await conectarPeloLdap(ACESSO).buscarPeloSid('S-1-5-21-1-2-3-500');
+    expect(usuario).toMatchObject({ dn: MARIANA.dn, usuario: 'mariana.alves', ativa: true });
+    expect(chamadas('bind')).toEqual([['svc_grafite@empresa.local', 'senha-do-servico']]);
+    expect(chamadas('search')[0]).toEqual([
+      'DC=empresa,DC=local',
+      expect.objectContaining({
+        scope: 'sub',
+        filter: '(&(&(objectCategory=person)(objectClass=user))(objectSid=S-1-5-21-1-2-3-500))',
+        attributes: expect.arrayContaining(['sAMAccountName', 'objectSid']),
+        explicitBufferAttributes: ['objectSid'],
+      }),
+    ]);
+  });
+
+  it('o achado com outro SID, os dois achados e o SID fora da forma dão null', async () => {
+    const cliente = conectarPeloLdap(ACESSO);
+    estado.entradas = [{ ...MARIANA, objectSid: SID_EM_BYTES }];
+    expect(await cliente.buscarPeloSid('S-1-5-21-1-2-3-501')).toBeNull();
+    estado.entradas = [
+      { ...MARIANA, objectSid: SID_EM_BYTES },
+      { ...MARIANA, dn: 'CN=Outra,DC=empresa,DC=local', objectSid: SID_EM_BYTES },
+    ];
+    expect(await cliente.buscarPeloSid('S-1-5-21-1-2-3-500')).toBeNull();
+    estado.chamadas = [];
+    expect(await cliente.buscarPeloSid('S-1-5-21-1)(objectClass=*')).toBeNull();
+    expect(await cliente.buscarPeloSid('S-1-1-0')).toBeNull();
+    // O zero à esquerda, a parte acima de 32 bits e o SID do Entra também não vão ao AD.
+    expect(await cliente.buscarPeloSid('S-1-5-21-01-2-3-500')).toBeNull();
+    expect(await cliente.buscarPeloSid('S-1-5-21-4294967296-2-3-500')).toBeNull();
+    expect(await cliente.buscarPeloSid('S-1-12-1-1-2-3-4')).toBeNull();
+    expect(chamadas('search')).toEqual([]);
+  });
+
+  it('o AD fora do ar vira a falha com o motivo', async () => {
+    estado.erroDaConexao = Object.assign(new Error('recusada'), { code: 'ECONNREFUSED' });
+    await expect(conectarPeloLdap(ACESSO).buscarPeloSid('S-1-5-21-1-2-3-500')).rejects.toEqual(
+      new FalhaDoDiretorio('nao-respondeu'),
+    );
+  });
+});
+
 describe('o teste e as buscas', () => {
   it('conta os usuários pelas páginas e para depois do limite', async () => {
     const pessoa = { dn: 'CN=X' };
@@ -185,6 +248,49 @@ describe('o teste e as buscas', () => {
     expect(await conectarPeloLdap(ACESSO).buscarGrupos('TI', 50)).toEqual([
       { dn: 'CN=TI-Suporte,OU=Grupos,DC=empresa,DC=local', nome: 'TI-Suporte', membros: 2 },
     ]);
+  });
+
+  it('conta os membros do grupo grande pelas faixas do AD', async () => {
+    // Acima de 1.500 membros (o MaxValRange), o AD manda o member em faixas, e as seguintes vêm a
+    // pedido: sem elas, o grupo de 1.600 pessoas aparecia com 0 membros.
+    const dn = 'CN=Todos,OU=Grupos,DC=empresa,DC=local';
+    const membros = (de: number, ate: number) =>
+      Array.from({ length: ate - de + 1 }, (_, i) => `CN=P${de + i},DC=empresa,DC=local`);
+    estado.entradas = [{ dn, cn: 'Todos', 'member;range=0-1499': membros(0, 1499) }];
+    estado.faixas = new Map([
+      ['member;range=1500-*', { dn, 'member;range=1500-2999': membros(1500, 2999) }],
+      ['member;range=3000-*', { dn, 'member;range=3000-*': membros(3000, 3199) }],
+    ]);
+    const cliente = conectarPeloLdap(ACESSO);
+    expect(await cliente.grupo(dn)).toEqual({ dn, nome: 'Todos', membros: 3200 });
+    expect(
+      chamadas('search').map(([base, opcoes]) => [
+        base,
+        (opcoes as { attributes: string[] }).attributes,
+      ]),
+    ).toEqual([
+      [dn, ['cn', 'member']],
+      [dn, ['member;range=1500-*']],
+      [dn, ['member;range=3000-*']],
+    ]);
+    expect(await cliente.buscarGrupos('Todos', 50)).toEqual([{ dn, nome: 'Todos', membros: 3200 }]);
+  });
+
+  it('para no limite também com o AD que não o segue, como o Samba', async () => {
+    const pessoa = (n: number) => ({
+      ...MARIANA,
+      dn: `CN=P${n},DC=empresa,DC=local`,
+      sAMAccountName: `p${n}`,
+    });
+    estado.entradas = [pessoa(1), pessoa(2), pessoa(3)];
+    const cliente = conectarPeloLdap(ACESSO);
+    expect((await cliente.buscarUsuarios('p', 2)).map((usuario) => usuario.usuario)).toEqual([
+      'p1',
+      'p2',
+    ]);
+    expect(await cliente.membros('CN=TI-Suporte,OU=Grupos,DC=empresa,DC=local', 2)).toHaveLength(2);
+    estado.entradas = [1, 2, 3].map((n) => ({ dn: `CN=G${n},DC=empresa,DC=local`, cn: `G${n}` }));
+    expect(await cliente.buscarGrupos('G', 2)).toHaveLength(2);
   });
 });
 
@@ -252,5 +358,13 @@ describe('a AC do servidor no TLS', () => {
     estado.paginas = [[]];
     await conectarPeloLdap({ ...ACESSO, conferirCertificado: false }).contarUsuarios(1000);
     expect(opcoesDoCliente()).toEqual({ rejectUnauthorized: false });
+  });
+
+  it('pelo ldap://, sem as opções do TLS: com elas, o ldapts abriria o TLS na porta do LDAP', async () => {
+    estado.paginas = [[]];
+    await conectarPeloLdap({ ...ACESSO, servidor: 'ldap://dc01.empresa.local:389' }).contarUsuarios(
+      1000,
+    );
+    expect(opcoesDoCliente()).toBeUndefined();
   });
 });
