@@ -244,6 +244,23 @@ describe('o teste e as buscas', () => {
       { dn: 'CN=TI-Suporte,OU=Grupos,DC=empresa,DC=local', nome: 'TI-Suporte', membros: 2 },
     ]);
   });
+
+  it('para no limite também com o AD que não o segue, como o Samba', async () => {
+    const pessoa = (n: number) => ({
+      ...MARIANA,
+      dn: `CN=P${n},DC=empresa,DC=local`,
+      sAMAccountName: `p${n}`,
+    });
+    estado.entradas = [pessoa(1), pessoa(2), pessoa(3)];
+    const cliente = conectarPeloLdap(ACESSO);
+    expect((await cliente.buscarUsuarios('p', 2)).map((usuario) => usuario.usuario)).toEqual([
+      'p1',
+      'p2',
+    ]);
+    expect(await cliente.membros('CN=TI-Suporte,OU=Grupos,DC=empresa,DC=local', 2)).toHaveLength(2);
+    estado.entradas = [1, 2, 3].map((n) => ({ dn: `CN=G${n},DC=empresa,DC=local`, cn: `G${n}` }));
+    expect(await cliente.buscarGrupos('G', 2)).toHaveLength(2);
+  });
 });
 
 describe('as mudanças no AD', () => {

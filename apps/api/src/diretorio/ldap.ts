@@ -278,7 +278,10 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
           filtroDaBuscaDeUsuarios(acesso, termo),
           limite,
         );
-        return searchEntries.map((entrada) => usuarioDa(entrada, acesso.atributoDoUsuario));
+        // O Samba ignora o sizeLimit do pedido e devolve todos: o limite se corta aqui também.
+        return searchEntries
+          .slice(0, limite)
+          .map((entrada) => usuarioDa(entrada, acesso.atributoDoUsuario));
       }),
 
     usuario: (dn) =>
@@ -305,7 +308,7 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
           attributes: ['cn', 'member'],
           sizeLimit: limite,
         });
-        return searchEntries.map(grupoDa);
+        return searchEntries.slice(0, limite).map(grupoDa);
       }),
 
     grupo: (dn) =>
@@ -328,7 +331,9 @@ export const conectarPeloLdap: ConectarDiretorio = (acesso: AcessoAoDiretorio) =
       comServico(async (cliente) => {
         const filtro = `(&${acesso.filtroDasPessoas}(memberOf=${escaparFiltro(grupoDn)}))`;
         const { searchEntries } = await buscar(cliente, filtro, limite);
-        return searchEntries.map((entrada) => usuarioDa(entrada, acesso.atributoDoUsuario));
+        return searchEntries
+          .slice(0, limite)
+          .map((entrada) => usuarioDa(entrada, acesso.atributoDoUsuario));
       }),
 
     incluirNoGrupo: (usuarioDn, grupoDn) =>
