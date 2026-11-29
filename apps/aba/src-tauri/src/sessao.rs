@@ -57,6 +57,13 @@ const AO_MESMO_TEMPO: Duration = Duration::from_secs(5);
 /// O serviço do outro lado do pipe.
 pub trait Servico {
     fn pedir(&self, pedido: &Pedido) -> Result<Resposta, String>;
+
+    /// O programa da aba segue no disco. A desinstalação o tira, e o Restart Manager do MSI só
+    /// fecha a aba na sessão do Windows de quem instala: no Intune, que instala como o sistema, a aba
+    /// de cada pessoa seguiria aberta até ela sair do Windows (tarefa 7.3).
+    fn programa_no_disco(&self) -> bool {
+        true
+    }
 }
 
 /// O que a aba guarda da pessoa: o token da entrada pelo Windows no disco, e os dados do chat.
@@ -99,6 +106,10 @@ pub struct Sessao<S, C> {
     pub motivo: Option<String>,
     /// Na entrada pela senha, sem sessão.
     pub formulario: Option<Formulario>,
+    /// Desde quando faltam o serviço e o programa no disco.
+    sem_o_programa_desde: Option<Instant>,
+    /// A aba foi desinstalada: a linha da sessão fecha o programa.
+    pub desinstalada: bool,
 }
 
 impl<S: Servico, C: Cofre> Sessao<S, C> {
@@ -123,6 +134,8 @@ impl<S: Servico, C: Cofre> Sessao<S, C> {
             pela_senha: false,
             motivo: None,
             formulario: None,
+            sem_o_programa_desde: None,
+            desinstalada: false,
         }
     }
 
@@ -161,6 +174,17 @@ impl<S: Servico, C: Cofre> Sessao<S, C> {
         true
     }
 
+    /// Sem o serviço, a falta do programa no disco por um minuto é a desinstalação. Na troca de
+    /// versão, o MSI tira os arquivos antigos e põe os novos em segundos, e a aba fica.
+    fn conferir_o_programa(&mut self, agora: Instant) {
+        if self.servico.programa_no_disco() {
+            self.sem_o_programa_desde = None;
+            return;
+        }
+        let desde = *self.sem_o_programa_desde.get_or_insert(agora);
+        self.desinstalada = agora.saturating_duration_since(desde) >= UM_MINUTO;
+    }
+
     /// Esquece a sessão: a do Windows sai do disco, e a da senha leva os dados do chat.
     fn esquecer(&mut self) {
         if self.atual.take().is_some() {
@@ -196,9 +220,11 @@ impl<S: Servico, C: Cofre> Sessao<S, C> {
             _ => {
                 self.formulario = None;
                 self.motivo = Some(NAO_CONFIGURADA.to_owned());
+                self.conferir_o_programa(agora);
                 return UM_MINUTO;
             }
         };
+        self.sem_o_programa_desde = None;
         if aparelho.configuracao.is_some() {
             self.configuracao.clone_from(&aparelho.configuracao);
         }
@@ -831,6 +857,11 @@ impl Servico for ServicoPeloPipe {
         let resposta = cliente.pedir(&mensagem).map_err(|erro| erro.to_string())?;
         serde_json::from_slice(&resposta).map_err(|erro| erro.to_string())
     }
+
+    /// O caminho de quando a aba abriu: o MSI move o programa aberto para fora dele ao tirá-lo.
+    fn programa_no_disco(&self) -> bool {
+        std::env::current_exe().map_or(true, |programa| programa.exists())
+    }
 }
 
 /// O cofre da pessoa e os dados do WebView2, onde o chat guarda os cookies e o armazenamento. As
@@ -905,6 +936,10 @@ pub fn iniciar(
             let agora = Instant::now();
             if agora >= proximo {
                 proximo = agora + sessao.passo(agora).min(UM_MINUTO);
+                if sessao.desinstalada {
+                    app.exit(0);
+                    return;
+                }
                 if crate::foco::nossa_na_frente() {
                     sessao.uso(agora);
                 }
@@ -1041,7 +1076,7 @@ mod nativo {
 
 #[cfg(test)]
 mod testes {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
 
     use grafite_aba_pipe::{Configuracao, Forma};
@@ -1055,6 +1090,7 @@ mod testes {
         respostas: RefCell<VecDeque<Resposta>>,
         pedidos: RefCell<Vec<Pedido>>,
         aparelho: RefCell<Option<Aparelho>>,
+        sem_o_programa: Cell<bool>,
     }
 
     impl ServicoFalso {
@@ -1094,6 +1130,10 @@ mod testes {
                 .borrow_mut()
                 .pop_front()
                 .ok_or_else(|| "sem resposta".to_owned())
+        }
+
+        fn programa_no_disco(&self) -> bool {
+            !self.sem_o_programa.get()
         }
     }
 
@@ -1170,6 +1210,57 @@ mod testes {
         let mut aba = Sessao::nova(&servico, &cofre);
         assert_eq!(aba.passo(Instant::now()), UM_MINUTO);
         assert_eq!(aba.motivo.as_deref(), Some(NAO_CONFIGURADA));
+    }
+
+    #[test]
+    fn sem_o_servico_com_o_programa_no_disco_a_aba_fica() {
+        let servico = ServicoFalso::default();
+        let cofre = CofreFalso::default();
+        let mut aba = Sessao::nova(&servico, &cofre);
+        let agora = Instant::now();
+        aba.passo(agora);
+        aba.passo(agora + 10 * UM_MINUTO);
+        assert!(!aba.desinstalada);
+    }
+
+    #[test]
+    fn sem_o_servico_e_sem_o_programa_por_um_minuto_a_aba_fecha() {
+        let servico = ServicoFalso::default();
+        servico.sem_o_programa.set(true);
+        let cofre = CofreFalso::default();
+        let mut aba = Sessao::nova(&servico, &cofre);
+        let agora = Instant::now();
+        aba.passo(agora);
+        assert!(!aba.desinstalada);
+        aba.passo(agora + Duration::from_secs(30));
+        assert!(!aba.desinstalada);
+        aba.passo(agora + UM_MINUTO);
+        assert!(aba.desinstalada);
+    }
+
+    #[test]
+    fn na_troca_de_versao_a_aba_fica() {
+        // O MSI tira o programa e o serviço antigos e põe os novos em segundos.
+        let servico = ServicoFalso::default();
+        servico.sem_o_programa.set(true);
+        let cofre = CofreFalso::default();
+        let mut aba = Sessao::nova(&servico, &cofre);
+        let agora = Instant::now();
+        aba.passo(agora);
+        servico.sem_o_programa.set(false);
+        aba.passo(agora + Duration::from_secs(20));
+        servico.sem_o_programa.set(true);
+        aba.passo(agora + UM_MINUTO);
+        aba.passo(agora + UM_MINUTO + Duration::from_secs(20));
+        assert!(!aba.desinstalada);
+
+        // Com o serviço de volta, a falta do programa recomeça a contar.
+        *servico.aparelho.borrow_mut() = Some(registrado(Entrada::Windows));
+        servico.depois(sessao("token-1"));
+        aba.passo(agora + 2 * UM_MINUTO);
+        *servico.aparelho.borrow_mut() = None;
+        aba.passo(agora + 2 * UM_MINUTO + Duration::from_secs(30));
+        assert!(!aba.desinstalada);
     }
 
     #[test]
