@@ -3,6 +3,9 @@
 // comando do Intune: ele não leva endereço, chave nem token. A conferência extrai o MSI pela
 // instalação administrativa (`msiexec /a`), que só copia os arquivos, e confere:
 // - os arquivos: só o programa da aba e o serviço;
+// - as DLLs que os dois importam: sem o runtime do Visual C++, que um Windows limpo não tem (na
+//   tarefa 7.3, o serviço pedia o VCRUNTIME140.dll, saía com 0xC0000135 e o MSI falhava com o erro
+//   1920 num Windows Server 2019 recém-instalado);
 // - a tabela Property: sem o servidor, a chave e a entrada de fábrica;
 // - o texto do MSI e dos arquivos, em UTF-8 e em UTF-16: sem endereço local com porta, como o do
 //   `pnpm dev` e o da tela no `tauri dev`, e sem os valores do ambiente e do .env da raiz que são
@@ -91,6 +94,47 @@ export function achados(conteudo: Buffer, lista: readonly Procurado[]): string[]
     .map(({ nome }) => nome);
 }
 
+/** As DLLs da tabela de importação de um executável PE, ou nenhuma do que não é executável. */
+export function dllsImportadas(exe: Buffer): string[] {
+  if (exe.length < 0x40 || exe.toString('latin1', 0, 2) !== 'MZ') return [];
+  const pe = exe.readUInt32LE(0x3c);
+  if (pe + 24 > exe.length || exe.toString('latin1', pe, pe + 4) !== 'PE\0\0') return [];
+  const secoes = exe.readUInt16LE(pe + 6);
+  const opcional = pe + 24;
+  const tabelaDasSecoes = opcional + exe.readUInt16LE(pe + 20);
+  // A entrada 1 dos diretórios de dados, depois dos 112 bytes do PE32+ ou dos 96 do PE32.
+  const diretorios = opcional + (exe.readUInt16LE(opcional) === 0x20b ? 112 : 96);
+  const deslocamento = (rva: number) => {
+    for (let i = 0; i < secoes; i++) {
+      const secao = tabelaDasSecoes + 40 * i;
+      const inicio = exe.readUInt32LE(secao + 12);
+      const tamanho = Math.max(exe.readUInt32LE(secao + 8), exe.readUInt32LE(secao + 16));
+      if (rva >= inicio && rva < inicio + tamanho) {
+        return rva - inicio + exe.readUInt32LE(secao + 20);
+      }
+    }
+    return -1;
+  };
+  const dlls: string[] = [];
+  const tabela = deslocamento(exe.readUInt32LE(diretorios + 8));
+  for (let descritor = tabela; descritor >= 0 && descritor + 20 <= exe.length; descritor += 20) {
+    const nome = exe.readUInt32LE(descritor + 12);
+    if (nome === 0) break;
+    const inicio = deslocamento(nome);
+    if (inicio < 0) break;
+    dlls.push(exe.toString('latin1', inicio, exe.indexOf(0, inicio)));
+  }
+  return dlls;
+}
+
+/** O runtime do Visual C++, que vem com o Visual Studio e não com o Windows, como o UCRT. */
+const RUNTIME_DO_VISUAL_C = /^(vcruntime|msvcp|concrt|vccorlib)\d+[\w-]*\.dll$/i;
+
+/** As DLLs do runtime do Visual C++ entre as importadas. */
+export function runtimeDoVisualC(dlls: readonly string[]): string[] {
+  return dlls.filter((dll) => RUNTIME_DO_VISUAL_C.test(dll));
+}
+
 /** Os arquivos a mais e os que faltam, pelo caminho na extração. */
 export function arquivosForaDoEsperado(arquivos: readonly string[]): string[] {
   const aMais = arquivos.filter((arquivo) => !ARQUIVOS_ESPERADOS.includes(arquivo));
@@ -162,8 +206,12 @@ export function conferirMsi(msi: string, raiz: string): string[] {
       ...achados(readFileSync(msi), lista).map((nome) => `${nome}, no MSI`),
     ];
     for (const arquivo of arquivos) {
-      const nomes = achados(readFileSync(join(pasta, arquivo)), lista);
+      const conteudo = readFileSync(join(pasta, arquivo));
+      const nomes = achados(conteudo, lista);
       problemas.push(...nomes.map((nome) => `${nome}, em ${arquivo}`));
+      for (const dll of runtimeDoVisualC(dllsImportadas(conteudo))) {
+        problemas.push(`o ${dll}, que um Windows limpo não tem, em ${arquivo}`);
+      }
     }
     return problemas;
   } finally {
@@ -184,7 +232,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.exitCode = 1;
     } else {
       console.log(
-        `O MSI ${relative(process.cwd(), resolve(msi))} só leva a aba e o serviço, sem endereço, chave nem token.`,
+        `O MSI ${relative(process.cwd(), resolve(msi))} só leva a aba e o serviço, sem endereço, chave nem token, e sem o runtime do Visual C++.`,
       );
     }
   }

@@ -4,9 +4,11 @@ import {
   ARQUIVOS_ESPERADOS,
   achados,
   arquivosForaDoEsperado,
+  dllsImportadas,
   lerDotenv,
   procurados,
   propriedadesDeFabrica,
+  runtimeDoVisualC,
 } from './conferir-msi.ts';
 
 const CHAVE = 'chave-de-teste-da-organizacao';
@@ -90,5 +92,70 @@ describe('propriedadesDeFabrica', () => {
       'a propriedade GRAFITE_SERVIDOR com valor de fábrica',
       'a propriedade GRAFITE_CHAVE com valor de fábrica',
     ]);
+  });
+});
+
+/**
+ * Um executável PE32+ mínimo, com uma seção só, que começa na tabela de importação: um descritor
+ * por DLL, o descritor vazio do fim e os nomes.
+ */
+function executavelQueImporta(dlls: readonly string[]): Buffer {
+  const exe = Buffer.alloc(0x400);
+  exe.write('MZ', 0, 'latin1');
+  exe.writeUInt32LE(0x40, 0x3c);
+  exe.write('PE\0\0', 0x40, 'latin1');
+  exe.writeUInt16LE(0x8664, 0x44);
+  exe.writeUInt16LE(1, 0x46);
+  exe.writeUInt16LE(0xf0, 0x54);
+  exe.writeUInt16LE(0x20b, 0x58);
+  exe.writeUInt32LE(0x1000, 0x58 + 112 + 8);
+  exe.writeUInt32LE(20 * (dlls.length + 1), 0x58 + 112 + 12);
+  const secao = 0x58 + 0xf0;
+  exe.write('.idata', secao, 'latin1');
+  exe.writeUInt32LE(0x200, secao + 8);
+  exe.writeUInt32LE(0x1000, secao + 12);
+  exe.writeUInt32LE(0x200, secao + 16);
+  exe.writeUInt32LE(0x200, secao + 20);
+  let nome = 20 * (dlls.length + 1);
+  dlls.forEach((dll, i) => {
+    exe.writeUInt32LE(0x1000 + nome, 0x200 + 20 * i + 12);
+    exe.write(`${dll}\0`, 0x200 + nome, 'latin1');
+    nome += dll.length + 1;
+  });
+  return exe;
+}
+
+describe('dllsImportadas', () => {
+  it('lê as DLLs da tabela de importação do executável', () => {
+    expect(
+      dllsImportadas(
+        executavelQueImporta([
+          'KERNEL32.dll',
+          'VCRUNTIME140.dll',
+          'api-ms-win-crt-runtime-l1-1-0.dll',
+        ]),
+      ),
+    ).toEqual(['KERNEL32.dll', 'VCRUNTIME140.dll', 'api-ms-win-crt-runtime-l1-1-0.dll']);
+    expect(dllsImportadas(executavelQueImporta([]))).toEqual([]);
+  });
+
+  it('não lê nada do que não é executável', () => {
+    expect(dllsImportadas(Buffer.from('O texto de um arquivo qualquer.'))).toEqual([]);
+    expect(dllsImportadas(Buffer.alloc(0))).toEqual([]);
+  });
+});
+
+describe('runtimeDoVisualC', () => {
+  it('acha o runtime do Visual C++, e não o do Windows nem o UCRT', () => {
+    expect(
+      runtimeDoVisualC([
+        'KERNEL32.dll',
+        'VCRUNTIME140.dll',
+        'vcruntime140_1.dll',
+        'MSVCP140.dll',
+        'api-ms-win-crt-runtime-l1-1-0.dll',
+        'ucrtbase.dll',
+      ]),
+    ).toEqual(['VCRUNTIME140.dll', 'vcruntime140_1.dll', 'MSVCP140.dll']);
   });
 });
