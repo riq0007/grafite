@@ -2,7 +2,7 @@ No modo rápido do `docs/agentes.md`: o teste antes do código só na ordem, no 
 
 ## 1. A API dos resolvidos
 
-- [ ] 1.1 A consulta e a rota `GET /chamados/resolvidos` (spec chamados, "Resolvidos em páginas"; design, decisão 2), com o teste de integração antes, em `apps/api/src/rotas/chamados-resolvidos.int.test.ts`, com o cenário do `apps/api/test/chamados.ts`: a ordem, o alcance, a conta de quem resolveu e as páginas pelo cursor; e o contrato regerado. Verificar: o teste de integração, o `pnpm contrato:verificar`, o lint e o typecheck.
+- [x] 1.1 A consulta e a rota `GET /chamados/resolvidos` (spec chamados, "Resolvidos em páginas"; design, decisão 2), com o teste de integração antes, em `apps/api/src/rotas/chamados-resolvidos.int.test.ts`, com o cenário do `apps/api/test/chamados.ts`: a ordem, o alcance, a conta de quem resolveu e as páginas pelo cursor; e o contrato regerado. Verificar: o teste de integração, o `pnpm contrato:verificar`, o lint e o typecheck.
 
 ## 2. A Lista na web
 
