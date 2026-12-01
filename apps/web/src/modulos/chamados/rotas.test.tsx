@@ -97,6 +97,7 @@ describe('os endereços dos chamados', () => {
     for (const [endereco, nome] of [
       ['/chamados/quem-esta-com-o-que', 'Quem está com o quê'],
       ['/chamados/prazos', 'Prazos'],
+      ['/chamados/lista', 'Lista dos chamados'],
     ] as const) {
       abrir(endereco, naOrganizacao('chamados.atender'));
       expect(await titulo(nome)).toBeTruthy();

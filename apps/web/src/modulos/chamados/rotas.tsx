@@ -6,6 +6,8 @@ import { RespostasProntas } from './ajustes/RespostasProntas.tsx';
 import { ChamadoAberto } from './chamado/ChamadoAberto.tsx';
 import { ConstrutorDoFormulario } from './construtor/ConstrutorDoFormulario.tsx';
 import { InicioDosChamados } from './Inicio.tsx';
+import { ListaDeChamados } from './Lista.tsx';
+import { validarBuscaDaLista } from './lista/lista.ts';
 import { PrazosDosChamados } from './Prazos.tsx';
 import { QuemEstaComOQue } from './QuemEstaComOQue.tsx';
 import { validarTipoEscolhido } from './tipos/edicao.ts';
@@ -41,6 +43,15 @@ const prazos = createRoute({
   path: 'prazos',
   validateSearch: validarAbertura,
   component: PrazosDosChamados,
+});
+
+// A Lista dos chamados, com a aba e o mostrar no endereço, além do `abrir` da gaveta (change
+// lista-dos-chamados, design, decisão 3).
+const lista = createRoute({
+  getParentRoute: () => chamados,
+  path: 'lista',
+  validateSearch: validarBuscaDaLista,
+  component: ListaDeChamados,
 });
 
 // O chamado aberto, que as notificações, o quadro e a busca abrem.
@@ -83,6 +94,7 @@ export const rotasDosChamados = chamados.addChildren([
   inicio,
   quemEstaComOQue,
   prazos,
+  lista,
   chamado,
   tipos,
   formularioDoTipo,
