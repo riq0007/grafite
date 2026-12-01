@@ -219,6 +219,24 @@
   font-weight: var(--peso-forte);
 }
 
+/* O nome é o link da Lista dos chamados na aba da coluna: o sublinhado só no hover e no foco. */
+.linkDoNome {
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--raio-rotulo);
+  outline: none;
+}
+
+.linkDoNome:hover {
+  text-decoration: underline;
+}
+
+.linkDoNome:focus-visible {
+  text-decoration: underline;
+  outline: 2px solid var(--cor-foco);
+  outline-offset: 2px;
+}
+
 .naoAtendeMais {
   display: block;
   color: var(--cor-texto-2);

@@ -19,7 +19,7 @@ import {
   RotuloDeSituacao,
   useDataHora,
 } from '@grafite/ui';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Ban, CircleAlert, CornerDownRight, HandGrab, Info } from 'lucide-react';
 import {
   createContext,
@@ -940,7 +940,14 @@ function ColunaDaPessoa({
         <SiglaDaPessoa conta={coluna.conta} nome={coluna.nome} />
         <div className={estilos.quem}>
           <Nome id={id} className={estilos.nome}>
-            {coluna.nome}
+            {/* O nome leva à Lista dos chamados na aba da coluna (change lista-dos-chamados). */}
+            <Link
+              to="/chamados/lista"
+              search={{ aba: chaveDaColuna(coluna) }}
+              className={estilos.linkDoNome}
+            >
+              {coluna.nome}
+            </Link>
             {coluna.naoAtendeMais && (
               <>
                 <span className={estilos.oculto}> · </span>
