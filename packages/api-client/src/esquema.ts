@@ -28255,6 +28255,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chamados/resolvidos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Os resolvidos que a conta vê, de quem resolveu ou de todos, de 50 em 50 */
+        get: {
+            parameters: {
+                query?: {
+                    conta?: string;
+                    apos?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ResolvidosDosChamados"];
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Problema"];
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Problema"];
+                    };
+                };
+                /** @description Default Response */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Problema"];
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Problema"];
+                    };
+                };
+                /** @description Default Response */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Problema"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chamados/{numero}": {
         parameters: {
             query?: never;
@@ -42347,6 +42431,32 @@ export interface components {
             }[];
             total: number;
         };
+        ResolvidosDosChamadosInput: {
+            itens: {
+                numero: number;
+                titulo: string;
+                tipo: {
+                    /** Format: uuid */
+                    id: string;
+                    nome: string;
+                    icone: string;
+                };
+                pessoa: {
+                    /** Format: uuid */
+                    id: string;
+                    nome: string;
+                };
+                resolvidoPor: {
+                    /** Format: uuid */
+                    conta: string;
+                    nome: string;
+                };
+                /** Format: date-time */
+                resolvidoEm: string;
+                fechado: boolean;
+            }[];
+            proximo: string | null;
+        };
         QuemRecebeOChamadoInput: {
             contas: {
                 /** Format: uuid */
@@ -48402,6 +48512,32 @@ export interface components {
                 local: string | null;
             }[];
             total: number;
+        };
+        ResolvidosDosChamados: {
+            itens: {
+                numero: number;
+                titulo: string;
+                tipo: {
+                    /** Format: uuid */
+                    id: string;
+                    nome: string;
+                    icone: string;
+                };
+                pessoa: {
+                    /** Format: uuid */
+                    id: string;
+                    nome: string;
+                };
+                resolvidoPor: {
+                    /** Format: uuid */
+                    conta: string;
+                    nome: string;
+                };
+                /** Format: date-time */
+                resolvidoEm: string;
+                fechado: boolean;
+            }[];
+            proximo: string | null;
         };
         QuemRecebeOChamado: {
             contas: {

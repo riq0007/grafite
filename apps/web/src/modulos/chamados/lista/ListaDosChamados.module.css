@@ -1,0 +1,210 @@
+/*
+ * A Lista dos chamados: a raiz pede a janela inteira, vai até as bordas, como os prazos, e rola por
+ * dentro. Embaixo do cabeçalho, as abas, com o recuo da janela, e a lista da aba escolhida, na grade
+ * da lista dos prazos sem a escala: o número, o chamado, quem, a situação e o fim, que é o prazo nos
+ * abertos. A lista mede a si mesma: estreita, fica só com o número, o chamado e o fim.
+ */
+.tela {
+  --respiro: var(--respiro-da-janela, var(--esp-6));
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: calc(-1 * var(--respiro));
+  overflow-y: auto;
+  container: lista-dos-chamados / inline-size;
+}
+
+.tela > [data-cabecalho-da-pagina] {
+  padding: var(--esp-4) var(--respiro) var(--esp-3);
+}
+
+.abas {
+  --recuo-das-abas: var(--respiro);
+  gap: 0;
+}
+
+.carregando,
+.vazio {
+  margin: var(--esp-4) var(--respiro);
+}
+
+.carregando {
+  color: var(--cor-texto-2);
+  font-size: var(--texto-dado);
+}
+
+.aviso {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  margin: 0;
+  padding: 0 var(--respiro) var(--esp-3);
+  color: var(--cor-texto-2);
+  font-size: var(--texto-dado);
+}
+
+/* A falha de uma releitura, acima das abas da última leitura, com o "Tentar de novo" ao lado. */
+.falhaAoReler {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2) var(--esp-3);
+  padding: 0 var(--respiro) var(--esp-3);
+  font-size: var(--texto-dado);
+}
+
+.falhaAoReler > svg {
+  flex: none;
+  color: var(--cor-critico);
+}
+
+.falhaAoReler > p {
+  flex: 1 1 24ch;
+  min-width: 0;
+  margin: 0;
+}
+
+.tabela {
+  --colunas-da-lista: 76px minmax(240px, 2fr) minmax(140px, 1fr) minmax(176px, auto) 180px;
+}
+
+/* A cabeça das colunas, em versal pequena, como a dos prazos. */
+.cabeca {
+  display: grid;
+  grid-template-columns: var(--colunas-da-lista);
+  border-bottom: 1px solid var(--cor-linha-forte);
+  background: var(--cor-superficie-afundada);
+  color: var(--cor-texto-2);
+  font-size: var(--texto-legenda);
+  font-weight: var(--peso-forte);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.cabeca > span {
+  padding: var(--esp-2) var(--esp-3);
+}
+
+.cabeca > span:first-child {
+  padding-left: var(--respiro);
+}
+
+.linhas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* O link do chamado: a grade das colunas, de 44 px, com o título e quem pediu embaixo. */
+.linha {
+  display: grid;
+  grid-template-columns: var(--colunas-da-lista);
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 1px solid var(--cor-linha);
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+}
+
+.linha:hover {
+  background-color: var(--cor-hover);
+}
+
+.linha:focus-visible {
+  outline: 2px solid var(--cor-foco);
+  outline-offset: -2px;
+}
+
+.linha > span {
+  min-width: 0;
+  padding: 0 var(--esp-3);
+}
+
+.linha > .numero {
+  padding-left: var(--respiro);
+  font-family: var(--fonte-mono);
+  font-size: var(--texto-rotulo);
+  font-variant-numeric: tabular-nums;
+}
+
+.chamado {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-3);
+  font-size: var(--texto-dado);
+}
+
+.tituloEQuem {
+  display: grid;
+  min-width: 0;
+}
+
+.tituloEQuem > b,
+.tituloEQuem > span,
+.linha > .quem {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tituloEQuem > b {
+  font-weight: var(--peso-forte);
+}
+
+.tituloEQuem > span {
+  color: var(--cor-texto-2);
+  font-size: var(--texto-legenda);
+  line-height: 1.25;
+}
+
+.linha > .quem {
+  font-size: var(--texto-dado);
+}
+
+.fim {
+  display: flex;
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.linha > .fim {
+  padding-right: var(--respiro);
+}
+
+.cabeca > .fim {
+  padding-right: var(--respiro);
+}
+
+.linha > .momento {
+  font-family: var(--fonte-mono);
+  font-size: var(--texto-rotulo);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* O "Mostrar mais", no fim dos resolvidos. */
+.mais {
+  display: flex;
+  justify-content: center;
+  padding: var(--esp-4) var(--respiro);
+}
+
+.semOChamado {
+  grid-column: 2 / -1;
+  color: var(--cor-texto-2);
+  font-size: var(--texto-dado);
+}
+
+/* Estreita, a lista fica com o número, o chamado e o fim. */
+@container lista-dos-chamados (width < 760px) {
+  .tabela {
+    --colunas-da-lista: 64px minmax(0, 1fr) auto;
+  }
+
+  .quem,
+  .situacao {
+    display: none;
+  }
+}

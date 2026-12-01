@@ -40,6 +40,7 @@ export const chamados = definirModulo({
       permissoes: PERMISSOES_DE_VER,
     },
     { rotulo: 'Prazos', destino: '/chamados/prazos', permissoes: PERMISSOES_DE_VER },
+    { rotulo: 'Lista', destino: '/chamados/lista', permissoes: PERMISSOES_DE_VER },
     {
       rotulo: 'Tipos de chamado',
       destino: '/chamados/tipos',

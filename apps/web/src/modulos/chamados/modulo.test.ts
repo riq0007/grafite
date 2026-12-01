@@ -106,9 +106,10 @@ describe('o módulo Chamados no registro', () => {
     expect(comChamados(com('chamados.atender'), ['chamados'])).toBe(false);
   });
 
-  it('o menu de quem vê ou atende tem Início, Quem está com o quê e Prazos', () => {
-    expect(rotulos(com('chamados.ver'))).toEqual(['Início', 'Quem está com o quê', 'Prazos']);
-    expect(rotulos(com('chamados.atender'))).toEqual(['Início', 'Quem está com o quê', 'Prazos']);
+  it('o menu de quem vê ou atende tem Início, Quem está com o quê, Prazos e Lista', () => {
+    const DE_VER = ['Início', 'Quem está com o quê', 'Prazos', 'Lista'];
+    expect(rotulos(com('chamados.ver'))).toEqual(DE_VER);
+    expect(rotulos(com('chamados.atender'))).toEqual(DE_VER);
   });
 
   it('Quem só configura: o menu mostra só Tipos de chamado, Respostas prontas e Horário da TI', () => {
@@ -131,6 +132,7 @@ describe('o módulo Chamados no registro', () => {
         destino: '/chamados/quem-esta-com-o-que',
       }),
       expect.objectContaining({ rotulo: 'Prazos', destino: '/chamados/prazos' }),
+      expect.objectContaining({ rotulo: 'Lista', destino: '/chamados/lista' }),
       expect.objectContaining({
         rotulo: 'Tipos de chamado',
         destino: '/chamados/tipos',
@@ -175,7 +177,7 @@ describe('o módulo Chamados no registro', () => {
         .filter((entrada) => entrada.caminho === 'Chamados' && entrada.grupo === 'ir-para')
         .map(({ rotulo }) => rotulo);
     expect(telas(com('chamados.ver'))).toEqual(
-      expect.arrayContaining(['Início', 'Quem está com o quê', 'Prazos']),
+      expect.arrayContaining(['Início', 'Quem está com o quê', 'Prazos', 'Lista']),
     );
     expect(telas(com('chamados.ver'))).not.toContain('Tipos de chamado');
     expect(telas(com('chamados.configurar'))).toEqual(

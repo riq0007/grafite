@@ -53,6 +53,7 @@ import { virarOs } from '../chamados/os.ts';
 import { buscarPessoas } from '../chamados/pessoas.ts';
 import { prazosDosChamados } from '../chamados/prazos.ts';
 import { quadroDosChamados, quemRecebeOChamado } from '../chamados/quadro.ts';
+import { FORMATO_DO_CURSOR, resolvidosDosChamados } from '../chamados/resolvidos.ts';
 import { sugestoesDaPessoa } from '../chamados/sugestoes.ts';
 import { lerTiposDaAbertura, TipoDaAbertura, ValorDoPrazo } from '../chamados/tipos.ts';
 import { pedirToner } from '../chamados/toner.ts';
@@ -199,6 +200,37 @@ const PedidoComOFuso = z.object({
     .refine(fusoReconhecido, { error: FUSO_DESCONHECIDO })
     .transform((fuso) => nomeDoFuso(fuso) ?? fuso),
 });
+
+const CURSOR_INVALIDO = 'A página pedida não existe. Recarregue a lista.';
+
+/** A página dos resolvidos (change lista-dos-chamados, design, decisão 2). */
+const PedidoDosResolvidos = z.object({
+  /** Só os que a conta resolveu; sem ela, os de todos. */
+  conta: z.uuid({ error: 'Conta não encontrada.' }).optional(),
+  /** O cursor da página anterior, que a resposta devolve em `proximo`. */
+  apos: z.string().regex(FORMATO_DO_CURSOR, { error: CURSOR_INVALIDO }).optional(),
+});
+
+const ResolvidosDosChamados = z
+  .object({
+    /** Até 50, do mais novo ao mais velho pela resolução, e o empate pelo número maior. */
+    itens: z.array(
+      z.object({
+        numero: z.int(),
+        titulo: z.string(),
+        tipo: z.object({ id: z.uuid(), nome: z.string(), icone: z.string() }),
+        /** Quem pediu, pelo nome de agora. */
+        pessoa: z.object({ id: z.uuid(), nome: z.string() }),
+        resolvidoPor: z.object({ conta: z.uuid(), nome: z.string() }),
+        resolvidoEm: z.iso.datetime(),
+        /** O resolvido que fechou; a tela o mostra como "Fechado". */
+        fechado: z.boolean(),
+      }),
+    ),
+    /** O cursor da página seguinte, ou nulo na última. */
+    proximo: z.string().nullable(),
+  })
+  .meta({ id: 'ResolvidosDosChamados' });
 
 /** O aberto há mais tempo, pela abertura: "mais antigo #1041, há 17 h". */
 const MaisAntigo = z.object({ numero: z.int(), abertoEm: z.iso.datetime() }).nullable();
@@ -975,6 +1007,28 @@ export const rotasDosChamados: FastifyPluginAsyncZod<{
           arvore: await lerArvore(tx),
           fuso: requisicao.query.fuso,
           agora: agora(),
+        }),
+      ),
+  );
+
+  app.get(
+    '/chamados/resolvidos',
+    {
+      config: { permissao: 'chamados.ver' },
+      schema: {
+        summary: 'Os resolvidos que a conta vê, de quem resolveu ou de todos, de 50 em 50',
+        querystring: PedidoDosResolvidos,
+        response: { 200: ResolvidosDosChamados, 401: RespostaDeProblema, ...PROBLEMAS_DO_ACESSO },
+      },
+    },
+    (requisicao) =>
+      naOrganizacao(banco, requisicao.organizacao?.id ?? '', async (tx) =>
+        resolvidosDosChamados(tx, {
+          acesso: sessaoDa(requisicao).acesso,
+          arvore: await lerArvore(tx),
+          agora: agora(),
+          conta: requisicao.query.conta,
+          apos: requisicao.query.apos,
         }),
       ),
   );
