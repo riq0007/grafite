@@ -177,6 +177,20 @@
   padding-right: var(--respiro);
 }
 
+.linha > .momento {
+  font-family: var(--fonte-mono);
+  font-size: var(--texto-rotulo);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* O "Mostrar mais", no fim dos resolvidos. */
+.mais {
+  display: flex;
+  justify-content: center;
+  padding: var(--esp-4) var(--respiro);
+}
+
 .semOChamado {
   grid-column: 2 / -1;
   color: var(--cor-texto-2);

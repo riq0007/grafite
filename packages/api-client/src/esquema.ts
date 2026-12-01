@@ -42432,7 +42432,7 @@ export interface components {
             total: number;
         };
         ResolvidosDosChamadosInput: {
-            chamados: {
+            itens: {
                 numero: number;
                 titulo: string;
                 tipo: {
@@ -48514,7 +48514,7 @@ export interface components {
             total: number;
         };
         ResolvidosDosChamados: {
-            chamados: {
+            itens: {
                 numero: number;
                 titulo: string;
                 tipo: {

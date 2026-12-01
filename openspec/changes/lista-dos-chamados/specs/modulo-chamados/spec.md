@@ -6,7 +6,7 @@ A Lista dos chamados SHALL ter, no alto:
 - o título "Lista dos chamados", o campo "Buscar nos chamados" e o "Abrir chamado", como as outras telas dos chamados;
 - "Contando só os chamados dos locais que você vê.", a quem não vê os chamados da organização inteira (spec chamados, requisito "Carga de cada pessoa");
 - as abas "Todos", "Triagem" e uma por pessoa da TI, com o nome, na ordem das colunas de "Quem está com o quê", com a de quem não atende mais depois das outras e com "não atende mais" junto do nome;
-- à direita das abas, o controle "Abertos | Resolvidos", em "Abertos" ao abrir.
+- ao lado do título, o controle "Abertos | Resolvidos", em "Abertos" ao abrir.
 
 **Nos abertos,** cada aba SHALL ter a contagem dos abertos dela, como "Todos · 14", "Triagem · 3" e "Ana Souza · 2", a mesma do quadro, e listar:
 - em "Todos", os abertos que a conta vê;

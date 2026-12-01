@@ -214,7 +214,7 @@ const PedidoDosResolvidos = z.object({
 const ResolvidosDosChamados = z
   .object({
     /** Até 50, do mais novo ao mais velho pela resolução, e o empate pelo número maior. */
-    chamados: z.array(
+    itens: z.array(
       z.object({
         numero: z.int(),
         titulo: z.string(),

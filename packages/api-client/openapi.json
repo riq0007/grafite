@@ -14738,7 +14738,7 @@
       "ResolvidosDosChamadosInput": {
         "type": "object",
         "properties": {
-          "chamados": {
+          "itens": {
             "type": "array",
             "items": {
               "type": "object",
@@ -14834,7 +14834,7 @@
           }
         },
         "required": [
-          "chamados",
+          "itens",
           "proximo"
         ]
       },
@@ -45516,7 +45516,7 @@
       "ResolvidosDosChamados": {
         "type": "object",
         "properties": {
-          "chamados": {
+          "itens": {
             "type": "array",
             "items": {
               "type": "object",
@@ -45616,7 +45616,7 @@
           }
         },
         "required": [
-          "chamados",
+          "itens",
           "proximo"
         ],
         "additionalProperties": false

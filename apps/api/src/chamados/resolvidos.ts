@@ -29,7 +29,7 @@ export interface ChamadoResolvido {
 }
 
 export interface ResolvidosDosChamados {
-  chamados: ChamadoResolvido[];
+  itens: ChamadoResolvido[];
   /** O cursor da página seguinte, ou nulo na última. */
   proximo: string | null;
 }
@@ -99,7 +99,7 @@ export async function resolvidosDosChamados(
   const ultima = pagina.at(-1);
   const { fuso } = await lerHorarioDaTi(tx);
   return {
-    chamados: pagina.map((linha) => {
+    itens: pagina.map((linha) => {
       const resolvidoEm = linha.resolvidoEm ?? agora;
       return {
         numero: linha.numero,

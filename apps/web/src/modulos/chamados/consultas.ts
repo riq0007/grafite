@@ -5,8 +5,8 @@
 // pedidos no fuso das preferências da conta, que decide o "hoje".
 import type { components } from '@grafite/api-client';
 import { useDataHora } from '@grafite/ui';
-import { useQuery } from '@tanstack/react-query';
-import { consultar } from '../../api/consultas.ts';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { consultar, paginar } from '../../api/consultas.ts';
 import { useApi } from '../../api/useApi.tsx';
 
 /** O começo da chave de toda consulta dos chamados: o quadro, os prazos e a ficha. */
@@ -84,6 +84,28 @@ export function usePrazosDosChamados() {
         () => api.GET('/chamados/prazos', { params: { query: { fuso } } }),
         'carregar os prazos dos chamados',
       ),
+  });
+}
+
+export type ResolvidosDosChamados = components['schemas']['ResolvidosDosChamados'];
+export type ChamadoResolvido = ResolvidosDosChamados['itens'][number];
+
+/**
+ * Os resolvidos que a conta vê, de 50 em 50, de quem os resolveu ou de todos (change
+ * lista-dos-chamados, design, decisão 2), debaixo da chave dos chamados: o `chamados.mudaram` relê
+ * as páginas já carregadas, cada uma depois da anterior.
+ */
+export function useResolvidosDosChamados(conta: string | null) {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: [...CHAVE_DOS_CHAMADOS, 'resolvidos', conta],
+    ...paginar(
+      (apos) =>
+        api.GET('/chamados/resolvidos', {
+          params: { query: { ...(conta && { conta }), ...(apos && { apos }) } },
+        }),
+      'carregar os chamados resolvidos',
+    ),
   });
 }
 

@@ -90,7 +90,7 @@ interface ResolvidoNaResposta {
 }
 
 interface Pagina {
-  chamados: ResolvidoNaResposta[];
+  itens: ResolvidoNaResposta[];
   proximo: string | null;
 }
 
@@ -106,7 +106,7 @@ const resolvidos = async (
   );
 };
 
-const numeros = (pagina: Pagina) => pagina.chamados.map(({ numero }) => numero);
+const numeros = (pagina: Pagina) => pagina.itens.map(({ numero }) => numero);
 
 let semAcesso: ReturnType<ChamadosDeTeste['como']>;
 
@@ -151,7 +151,7 @@ describe('os resolvidos em páginas', () => {
     const pagina = r.json() as Pagina;
     expect(numeros(pagina)).toEqual([2003, 2002, 2005, 2001]);
     expect(pagina.proximo).toBeNull();
-    expect(pagina.chamados[1]).toEqual({
+    expect(pagina.itens[1]).toEqual({
       numero: 2002,
       titulo: 'Chamado 2002',
       tipo: { id: c.tipos.Outro, nome: 'Outro', icone: expect.any(String) },
@@ -160,7 +160,7 @@ describe('os resolvidos em páginas', () => {
       resolvidoEm: new Date(AGORA.getTime() - HORA).toISOString(),
       fechado: true,
     });
-    expect(pagina.chamados[0]?.fechado).toBe(false);
+    expect(pagina.itens[0]?.fechado).toBe(false);
   });
 
   it('traz só os dos locais que a conta vê', async () => {
@@ -203,7 +203,7 @@ describe('os resolvidos em páginas', () => {
       const r = await resolvidos('ana', consulta, outra);
       expect(r.statusCode, r.body).toBe(200);
       const pagina = r.json() as Pagina;
-      tamanhos.push(pagina.chamados.length);
+      tamanhos.push(pagina.itens.length);
       vistos.push(...numeros(pagina));
       apos = pagina.proximo;
     } while (apos !== null && tamanhos.length < 5);

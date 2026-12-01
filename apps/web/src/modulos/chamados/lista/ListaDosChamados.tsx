@@ -1,13 +1,24 @@
 // A Lista dos chamados (spec modulo-chamados, "Lista dos chamados"; change lista-dos-chamados,
-// design, decisões 1, 3 e 4): as abas "Todos", "Triagem" e uma por pessoa da TI, com a contagem do
-// quadro, e os abertos da aba escolhida, numa lista só, na ordem das colunas. A aba fica no
-// endereço. Um relógio só, como no quadro: o prazo de cada linha vira no mesmo minuto. A falha de
-// uma releitura vai acima das abas, que ficam com a última leitura; sem as duas leituras, a falha
-// fica no lugar delas.
-import { Abas, Botao, CabecalhoDaPagina, EstadoVazio, Icone, useDataHora } from '@grafite/ui';
+// design, decisões 1 a 4): as abas "Todos", "Triagem" e uma por pessoa da TI, e o "Abertos |
+// Resolvidos", os dois no endereço. Nos abertos, as abas têm a contagem do quadro, e a lista segue a
+// ordem das colunas, com um relógio só, como o quadro: o prazo de cada linha vira no mesmo minuto.
+// Nos resolvidos, a Triagem sai, e a aba de uma pessoa traz os que ela resolveu, de 50 em 50. A
+// falha de uma releitura vai acima das abas, que ficam com a última leitura; sem as duas leituras,
+// a falha fica no lugar delas.
+import {
+  Abas,
+  Botao,
+  CabecalhoDaPagina,
+  ControleSegmentado,
+  EstadoVazio,
+  Icone,
+  Segmento,
+  useDataHora,
+} from '@grafite/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { CircleAlert, Info } from 'lucide-react';
 import { type ReactNode, useMemo } from 'react';
+import { itensDasPaginas } from '../../../api/consultas.ts';
 import { useAgora } from '../../../casca/status/useAgora.ts';
 import { NovoChamado } from '../abertura/NovoChamado.tsx';
 import { BuscaNosChamados } from '../BuscaNosChamados.tsx';
@@ -16,10 +27,11 @@ import {
   type PrazosDosChamados,
   usePrazosDosChamados,
   useQuadroDosChamados,
+  useResolvidosDosChamados,
 } from '../consultas.ts';
 import { type ContarOPrazo, contadorDoPrazo } from '../prazo.ts';
 import { listaPorNumero } from '../quadro/quadro.ts';
-import { TabelaDosAbertos } from './LinhasDaLista.tsx';
+import { TabelaDosAbertos, TabelaDosResolvidos } from './LinhasDaLista.tsx';
 import estilos from './ListaDosChamados.module.css';
 import {
   ABA_DE_TODOS,
@@ -42,7 +54,7 @@ export function ListaDosChamados() {
   const contar = useMemo(() => contadorDoPrazo(agora, fuso), [agora, fuso]);
   const busca = useSearch({ from: '/chamados/lista' });
   const navegar = useNavigate({ from: '/chamados/lista' });
-  const mostrar: MostrarNaLista = 'abertos';
+  const mostrar: MostrarNaLista = busca.mostrar ?? 'abertos';
   const lista = useMemo(() => (prazos.data ? listaPorNumero(prazos.data) : null), [prazos.data]);
 
   const falha = quadro.isError ? quadro.error : prazos.isError ? prazos.error : null;
@@ -65,10 +77,18 @@ export function ListaDosChamados() {
       ? { quadro: quadro.data, horario: prazos.data.horario, lista }
       : null;
 
-  // "Todos" fica fora do endereço, que é o da tela ao abrir.
+  // "Todos" e os abertos ficam fora do endereço, que é o da tela ao abrir.
   const escolher = (chave: string) =>
     void navegar({
       search: (atual) => ({ ...atual, aba: chave === ABA_DE_TODOS ? undefined : chave }),
+      replace: true,
+    });
+  const mostrarOs = (valor: string) =>
+    void navegar({
+      search: (atual) => ({
+        ...atual,
+        mostrar: valor === 'resolvidos' ? ('resolvidos' as const) : undefined,
+      }),
       replace: true,
     });
 
@@ -99,14 +119,17 @@ export function ListaDosChamados() {
           abas={abas.map((aba) => ({
             id: aba.chave,
             rotulo: rotuloDaAba(aba, mostrar),
-            conteudo: (
-              <AbertosDaAba
-                aba={aba}
-                lista={naTela.lista}
-                horario={naTela.horario}
-                contar={contar}
-              />
-            ),
+            conteudo:
+              mostrar === 'abertos' ? (
+                <AbertosDaAba
+                  aba={aba}
+                  lista={naTela.lista}
+                  horario={naTela.horario}
+                  contar={contar}
+                />
+              ) : (
+                <ResolvidosDaAba aba={aba} />
+              ),
           }))}
         />
       </>
@@ -125,6 +148,12 @@ export function ListaDosChamados() {
     <div className={estilos.tela} data-janela-inteira="rola-por-dentro">
       <CabecalhoDaPagina
         titulo={TITULO_DA_LISTA}
+        apoio={
+          <ControleSegmentado rotulo="Mostrar" ocultarRotulo value={mostrar} onChange={mostrarOs}>
+            <Segmento value="abertos">Abertos</Segmento>
+            <Segmento value="resolvidos">Resolvidos</Segmento>
+          </ControleSegmentado>
+        }
         acoes={
           <>
             <BuscaNosChamados />
@@ -154,4 +183,56 @@ function AbertosDaAba({
     return <EstadoVazio className={estilos.vazio} titulo={textoDaListaVazia(aba, 'abertos')} />;
   }
   return <TabelaDosAbertos linhas={linhas} />;
+}
+
+/**
+ * Os resolvidos de uma aba: os de todos, em "Todos", ou os que a pessoa resolveu, de 50 em 50, com o
+ * "Mostrar mais" enquanto houver mais.
+ */
+function ResolvidosDaAba({ aba }: { aba: AbaDaLista }) {
+  const resolvidos = useResolvidosDosChamados(aba.conta);
+  const itens = itensDasPaginas(resolvidos.data);
+  if (!resolvidos.data) {
+    if (resolvidos.isError) {
+      return (
+        <EstadoVazio
+          className={estilos.vazio}
+          titulo={resolvidos.error.message}
+          acao={
+            <Botao
+              carregando={resolvidos.isFetching}
+              rotuloCarregando="Tentando de novo"
+              onPress={() => void resolvidos.refetch()}
+            >
+              Tentar de novo
+            </Botao>
+          }
+        />
+      );
+    }
+    return (
+      <p role="status" className={estilos.carregando}>
+        Carregando os resolvidos…
+      </p>
+    );
+  }
+  if (itens.length === 0) {
+    return <EstadoVazio className={estilos.vazio} titulo={textoDaListaVazia(aba, 'resolvidos')} />;
+  }
+  return (
+    <>
+      <TabelaDosResolvidos itens={itens} />
+      {resolvidos.hasNextPage && (
+        <div className={estilos.mais}>
+          <Botao
+            carregando={resolvidos.isFetchingNextPage}
+            rotuloCarregando="Carregando mais"
+            onPress={() => void resolvidos.fetchNextPage()}
+          >
+            Mostrar mais
+          </Botao>
+        </div>
+      )}
+    </>
+  );
 }
