@@ -13,4 +13,4 @@ No modo rápido do `docs/agentes.md`: o teste antes do código só na ordem, no 
 
 ## 3. A entrega
 
-- [ ] 3.1 O `docs/mapa.md` com a change, o `openspec validate --strict` e o PR da `dev` para a `main`, com o CI verde. Verificar: o CI do PR.
+- [x] 3.1 O `docs/mapa.md` com a change, o `openspec validate --strict` e o PR da `dev` para a `main`, com o CI verde. Verificar: o CI do PR.
